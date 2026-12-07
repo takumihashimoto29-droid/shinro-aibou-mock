@@ -8,7 +8,23 @@
   var CARDS = {};
   var KEYTYPE = {};
   C.steps.forEach(function (s) { STEPS[s.id] = s; if (s.type) KEYTYPE[s.key] = s.type; });
-  C.ideaCards.forEach(function (c) { CARDS[c.id] = c.text; });
+  // 理想カード：cards.js の木を、id 付きの平らな表にする（id は 分類-位置）
+  var DECK = window.AIBOU_CARDS, D = DECK.deck;
+  var CARD = {}, TOPS = {}, TAGS = [], TAGLABEL = {};
+  DECK.categories.forEach(function (cat) {
+    TAGS.push(cat.tag); TAGLABEL[cat.tag] = cat.label; TOPS[cat.tag] = [];
+    (function walk(nodes, parent, prefix, lvl) {
+      nodes.forEach(function (node, i) {
+        var text = typeof node === "string" ? node : node[0];
+        var kids = typeof node === "string" ? [] : node[1];
+        var id = prefix + "-" + i;
+        CARD[id] = { id: id, text: text, tag: cat.tag, lvl: lvl, parent: parent, kids: [] };
+        if (parent) CARD[parent].kids.push(id); else TOPS[cat.tag].push(id);
+        walk(kids, id, id, lvl + 1);
+      });
+    })(cat.tree, null, cat.tag, 1);
+  });
+  Object.keys(CARD).forEach(function (id) { CARDS[id] = CARD[id].text; });
 
   var $screen = document.getElementById("screen");
   var $actions = document.getElementById("actions");
@@ -29,19 +45,21 @@
   // ---------- 保存 ----------
   function blank() {
     return {
-      answers: {}, marks: {}, cardRun: { i: 0, near: [] }, pos: C.config.firstStep, history: [], edit: null,
+      answers: {}, marks: {}, cardRun: null, pos: C.config.firstStep, history: [], edit: null,
       seenSafety: false, finished: false, rewritten: false,
       lastOpen: TODAY, days: { last: null, streak: 0, total: 0 }, daily: null,
       ms: {}, milestone: null, reward: null, rewardN: 0,
+      customCards: {}, // 組み合わせカード・自分の言葉カード（id → {text, tag}）
     };
   }
   function ansOf(s, key) {
     var v = s.answers[key];
     if (v == null) return "";
-    if (Array.isArray(v)) return v.map(function (id) { return CARDS[id] || id; }).join("／");
-    if (KEYTYPE[key] === "pick") return CARDS[v] || "";
+    if (Array.isArray(v)) return v.map(function (id) { return cardTextOf(s, id); }).join("／");
+    if (KEYTYPE[key] === "pick") return v ? cardTextOf(s, v) : "";
     return String(v).trim();
   }
+  function cardTextOf(s, id) { return CARDS[id] || (s.customCards && s.customCards[id] && s.customCards[id].text) || ""; }
   function hasProgress(s) { return Object.keys(s.answers).some(function (k) { return ansOf(s, k); }); }
   function isPos(p) { return p === "roadmap" || p === "share" || p === "done" || p === "rest" || !!STEPS[p]; }
 
@@ -83,7 +101,7 @@
     var step = chooseDaily(s);
     s.daily = { date: TODAY, step: step, done: false, after: null };
     s.pos = step; s.edit = null; s.history = [];
-    if (STEPS[step].type === "cards") s.cardRun = { i: 0, near: [] };
+    if (STEPS[step].type === "cards") s.cardRun = continueRun(s.cardRun, s);
   }
   function dailyNow() {
     return !!(state.daily && !state.daily.done && state.daily.date === TODAY && state.pos === state.daily.step && !state.edit);
@@ -151,7 +169,7 @@
     if (state.history.length > 60) state.history.shift();
     state.pos = pos;
     if (pos === "roadmap") { state.finished = true; checkMilestones(); }
-    if (STEPS[pos] && STEPS[pos].type === "cards") state.cardRun = { i: 0, near: [] };
+    if (STEPS[pos] && STEPS[pos].type === "cards") state.cardRun = newRun([]);
     save(); render();
     window.scrollTo(0, 0);
   }
@@ -160,7 +178,7 @@
     if (!h) return;
     state.pos = h.pos; state.edit = h.edit;
     var st = STEPS[state.pos];
-    if (st && st.type === "cards" && state.cardRun.i >= C.ideaCards.length) undoCard();
+    if (st && st.type === "cards") state.cardRun = continueRun(state.cardRun);
     save(); render(); window.scrollTo(0, 0);
   }
 
@@ -291,85 +309,223 @@
   }
 
   // ---------- 理想カードを選ぶ（中核アクション） ----------
+  // run：n＝見た枚数 / near＝「近い」/ seen＝出したカード / queue＝次に出す掘り下げ / w＝分類ごとの出しやすさ
+  //      roundN＝今の区切りで見た枚数 / rounds＝区切りの数 / brk＝区切り画面 / cur＝今のカード / snaps＝ひとつもどる用
+  function newRun(near) {
+    return { n: 0, near: (near || []).slice(), seen: [], queue: [], w: {}, roundN: 0, rounds: 0, brk: false, cur: null, snaps: [] };
+  }
+  function continueRun(run, s) {
+    s = s || state;
+    if (!run || !run.seen) return newRun(s.answers.ideal_cards || []);
+    run.roundN = 0; run.rounds = 0; run.brk = false; run.snaps = [];
+    return run;
+  }
+  function weightOf(run, tag) { return run.w[tag] == null ? 1 : run.w[tag]; }
+  function pickWeighted(list, weight) {
+    var sum = 0; list.forEach(function (x) { sum += weight(x); });
+    if (sum <= 0) return null;
+    var r = Math.random() * sum;
+    for (var i = 0; i < list.length; i++) { r -= weight(list[i]); if (r <= 0) return list[i]; }
+    return list[list.length - 1];
+  }
+  function cardObj(id) {
+    var c = CARD[id];
+    if (c) return { id: id, text: c.text, tag: c.tag, kind: c.parent ? "dig" : "base", parent: c.parent };
+    var x = state.customCards[id];
+    return { id: id, text: x.text, tag: x.tag, kind: x.kind || "mix" };
+  }
+  function drawMix(run) {
+    var M = DECK.mix;
+    for (var t = 0; t < 30; t++) {
+      var d = pickWeighted(M.doing.map(function (x, i) { return i; }), function (i) { return weightOf(run, M.doing[i].tag); });
+      var w = Math.floor(Math.random() * M.where.length), h = Math.floor(Math.random() * M.who.length);
+      var id = "mix-" + w + "-" + h + "-" + d;
+      if (run.seen.indexOf(id) >= 0) continue;
+      state.customCards[id] = { text: M.where[w] + "、" + M.who[h] + "、" + M.doing[d].text, tag: M.doing[d].tag, kind: "mix" };
+      return cardObj(id);
+    }
+    return null;
+  }
+  function drawBase(run) {
+    var tags = TAGS.slice();
+    for (var t = 0; t < tags.length * 2; t++) {
+      var tag = pickWeighted(tags, function (g) { return weightOf(run, g); });
+      if (!tag) break;
+      // その分類で、まだ出していないカード（1段めを先に）
+      var pool = TOPS[tag].filter(function (id) { return run.seen.indexOf(id) < 0; });
+      if (!pool.length) pool = Object.keys(CARD).filter(function (id) { return CARD[id].tag === tag && CARD[id].lvl === 2 && run.seen.indexOf(id) < 0; });
+      if (pool.length) return cardObj(pool[Math.floor(Math.random() * pool.length)]);
+      tags.splice(tags.indexOf(tag), 1);
+    }
+    return null;
+  }
+  // 次のカード：掘り下げ → 「自分の言葉で」→ 組み合わせ → 分類から（「近い」が続いた分類を多めに）
+  function nextCard(run) {
+    // 組み合わせ・自分の言葉は「前に出してから何枚め」で数える（掘り下げが続いても出てくるように）
+    var n = run.n;
+    if (run.lastOwn == null) run.lastOwn = -1;
+    if (run.lastMix == null) run.lastMix = -1;
+    if (n - run.lastOwn >= D.ownEvery) { run.lastOwn = n; return { id: "own", kind: "own", tag: "own" }; }
+    if (n - run.lastMix >= D.mixEvery) { var m = drawMix(run); if (m) { run.lastMix = n; return m; } }
+    if (run.queue.length) return cardObj(run.queue.shift());
+    return drawBase(run) || drawMix(run) || { id: "own", kind: "own", tag: "own" };
+  }
+  function snapshot(run) { var c = JSON.parse(JSON.stringify(run)); c.snaps = []; return c; }
+
   function renderCards(step) {
-    var sec = C.sections[step.section], U = C.cardsUI, cards = C.ideaCards;
+    var sec = C.sections[step.section], U = C.cardsUI;
     var daily = dailyNow();
-    var run = state.cardRun || (state.cardRun = { i: 0, near: [] });
-    if (run.i >= cards.length) run.i = cards.length - 1;
-    var card = cards[run.i];
+    var run = state.cardRun && state.cardRun.seen ? state.cardRun : (state.cardRun = newRun(state.answers.ideal_cards || []));
     $stage.textContent = sec.label + "｜" + sec.value;
     if (daily) $screen.appendChild(dailyBanner());
+    if (run.brk) return renderCardBreak(step, run);
+    if (!run.cur) { run.cur = nextCard(run); save(); }
+    var card = run.cur;
+
     $screen.appendChild(hassy(step.pose, step.line));
     $screen.appendChild(el("h1", { class: "question", text: step.q }));
     if (step.sub) $screen.appendChild(el("p", { class: "sub", text: step.sub }));
 
+    var left = D.roundSize - run.roundN;
     var bar = el("div", { class: "progress" }, [el("div", { class: "progress-fill" })]);
-    bar.firstChild.style.width = Math.round(run.i / cards.length * 100) + "%";
+    bar.firstChild.style.width = Math.round(run.roundN / D.roundSize * 100) + "%";
     $screen.appendChild(el("div", { class: "progress-row" }, [bar,
-      el("span", { class: "progress-num", text: (run.i + 1) + " / " + cards.length }),
+      el("span", { class: "progress-num", text: U.progress.replace("{n}", left) }),
       el("span", { class: "near-count", text: U.near + " " + run.near.length })]));
 
-    var $card = el("div", { class: "idea-card", role: "group", "aria-label": "理想カード" }, [
-      el("span", { class: "stamp stamp-near", text: U.near }),
-      el("span", { class: "stamp stamp-far", text: U.far }),
-      el("div", { class: "idea-text", text: card.text }),
-    ]);
-    $screen.appendChild(el("div", { class: "card-stage" }, [$card]));
-    $screen.appendChild(el("p", { class: "swipe-hint", text: U.swipeHint }));
+    var badge = null, from = null;
+    if (card.kind === "dig") { badge = U.digLabel; from = U.digFrom.replace("{parent}", CARDS[card.parent]); }
+    else if (card.kind === "mix") badge = U.mixLabel;
+    else if (card.kind === "own") badge = U.ownLabel;
+
+    if (card.kind === "own") {
+      // 自分の言葉で書くカード
+      var ta = el("textarea", { class: "answer own-input", rows: "2", "aria-label": "自分の言葉の理想", placeholder: U.ownPlaceholder });
+      var $own = el("div", { class: "idea-card own" }, [
+        el("span", { class: "card-badge", text: badge }),
+        el("div", { class: "own-text", text: U.ownText }), ta,
+      ]);
+      $screen.appendChild(el("div", { class: "card-stage" }, [$own]));
+      var save1 = btn(U.ownSave, "btn-primary btn-choice", function () {
+        var t = ta.value.trim(); if (!t) { ta.focus(); return; }
+        var id = "own-" + Date.now();
+        state.customCards[id] = { text: t, tag: "own", kind: "own" };
+        decide(true, id);
+      });
+      var row0 = el("div", { class: "row" });
+      row0.appendChild(btn(U.ownSkip, "btn-secondary btn-choice", function () { decide(false); }));
+      row0.appendChild(save1);
+      $actions.appendChild(row0);
+    } else {
+      var $card = el("div", { class: "idea-card" + (card.kind === "dig" ? " dig" : card.kind === "mix" ? " mix" : ""), role: "group", "aria-label": "理想カード" }, [
+        badge ? el("span", { class: "card-badge", text: badge }) : null,
+        el("span", { class: "stamp stamp-near", text: U.near }),
+        el("span", { class: "stamp stamp-far", text: U.far }),
+        from ? el("div", { class: "dig-from", text: from }) : null,
+        el("div", { class: "idea-text", text: card.text }),
+        el("div", { class: "card-tag", text: TAGLABEL[card.tag] || "" }),
+      ]);
+      $screen.appendChild(el("div", { class: "card-stage" }, [$card]));
+      $screen.appendChild(el("p", { class: "swipe-hint", text: U.swipeHint }));
+      // スワイプ（左右）
+      var x0 = null, dx = 0;
+      $card.addEventListener("pointerdown", function (e) { x0 = e.clientX; dx = 0; $card.setPointerCapture(e.pointerId); $card.classList.add("dragging"); });
+      $card.addEventListener("pointermove", function (e) {
+        if (x0 === null) return;
+        dx = e.clientX - x0;
+        $card.style.transform = "translateX(" + dx + "px) rotate(" + (dx / 18) + "deg)";
+        $card.classList.toggle("lean-near", dx > 40);
+        $card.classList.toggle("lean-far", dx < -40);
+      });
+      var end = function () {
+        if (x0 === null) return;
+        x0 = null; $card.classList.remove("dragging");
+        if (dx > 80) decide(true);
+        else if (dx < -80) decide(false);
+        else { $card.style.transform = ""; $card.classList.remove("lean-near", "lean-far"); }
+      };
+      $card.addEventListener("pointerup", end);
+      $card.addEventListener("pointercancel", end);
+      var row = el("div", { class: "row" });
+      row.appendChild(btn(U.far, "btn-secondary btn-choice", function () { decide(false); }));
+      row.appendChild(btn(U.near, "btn-primary btn-choice", function () { decide(true); }));
+      $actions.appendChild(row);
+    }
     safetyNote();
 
+    var sub = el("div", { class: "row" });
+    if (run.snaps.length) sub.appendChild(btn(U.undo, "btn-ghost btn-mini", function () { undoCard(); save(); render(); }));
+    var enough = daily ? H.cardsEnoughNear : U.enoughNear;
+    if (run.near.length >= enough) sub.appendChild(btn(U.finishEarly + "（" + run.near.length + "）", "btn-ghost btn-mini", function () { finishCards(step); }));
+    sub.appendChild(btn(U.stop, "btn-ghost btn-mini", function () { stopCards(); }));
+    $actions.appendChild(sub);
+
     var busy = false;
-    function decide(isNear) {
+    function decide(isNear, ownId) {
       if (busy) return; busy = true;
       markSafetySeen();
-      $card.classList.add(isNear ? "fly-right" : "fly-left");
+      var $c = $screen.querySelector(".idea-card");
+      if ($c) $c.classList.add(isNear ? "fly-right" : "fly-left");
       setTimeout(function () {
-        if (isNear) run.near.push(card.id);
-        run.i++;
-        save();
-        if (run.i >= cards.length) finishCards(step); else { render(); }
+        var snap = snapshot(run);
+        var id = ownId || card.id;
+        if (card.id !== "own") run.seen.push(card.id);
+        if (isNear) {
+          if (run.near.indexOf(id) < 0) run.near.push(id);
+          if (card.tag !== "own") run.w[card.tag] = Math.min(D.weightMax, weightOf(run, card.tag) * D.weightUp);
+          // 掘り下げ：一段具体的なカードを次に出す
+          var kids = CARD[id] ? CARD[id].kids.filter(function (k) { return run.seen.indexOf(k) < 0 && run.queue.indexOf(k) < 0; }) : [];
+          kids.sort(function () { return Math.random() - 0.5; });
+          run.queue = kids.slice(0, D.digMax).concat(run.queue);
+        } else if (card.tag !== "own") {
+          run.w[card.tag] = Math.max(D.weightMin, weightOf(run, card.tag) * D.weightDown);
+        }
+        run.n++; run.roundN++; run.cur = null;
+        run.snaps.push(snap); if (run.snaps.length > 10) run.snaps.shift();
+        state.answers.ideal_cards = run.near.slice();
+        if (run.roundN >= D.roundSize) { run.brk = true; run.rounds++; run.roundN = 0; }
+        save(); render(); window.scrollTo(0, 0);
       }, 220);
     }
-    // スワイプ（左右）
-    var x0 = null, dx = 0;
-    $card.addEventListener("pointerdown", function (e) { x0 = e.clientX; dx = 0; $card.setPointerCapture(e.pointerId); $card.classList.add("dragging"); });
-    $card.addEventListener("pointermove", function (e) {
-      if (x0 === null) return;
-      dx = e.clientX - x0;
-      $card.style.transform = "translateX(" + dx + "px) rotate(" + (dx / 18) + "deg)";
-      $card.classList.toggle("lean-near", dx > 40);
-      $card.classList.toggle("lean-far", dx < -40);
-    });
-    function end() {
-      if (x0 === null) return;
-      x0 = null; $card.classList.remove("dragging");
-      if (dx > 80) decide(true);
-      else if (dx < -80) decide(false);
-      else { $card.style.transform = ""; $card.classList.remove("lean-near", "lean-far"); }
-    }
-    $card.addEventListener("pointerup", end);
-    $card.addEventListener("pointercancel", end);
-
-    var row = el("div", { class: "row" });
-    row.appendChild(btn(U.far, "btn-secondary btn-choice", function () { decide(false); }));
-    row.appendChild(btn(U.near, "btn-primary btn-choice", function () { decide(true); }));
-    $actions.appendChild(row);
+  }
+  // 区切り：いちばん近い1枚へ進むか、もう少し見るか（上限あり）、今日はここまで
+  function renderCardBreak(step, run) {
+    var U = C.cardsUI, n = run.near.length, canMore = run.rounds < D.maxRounds;
+    $screen.appendChild(hassy(n ? "guts" : "think", n ? (canMore ? U.breakLine : U.breakLast) : U.breakLineNone));
+    $screen.appendChild(el("h1", { class: "question", text: n ? U.breakTitle.replace("{n}", n) : U.breakTitleNone }));
+    if (n) $screen.appendChild(el("div", { class: "near-chips" }, run.near.slice(-12).map(function (id) { return el("span", { class: "chip", text: cardTextOf(state, id) }); })));
+    $screen.appendChild(growthCard());
+    if (n) $actions.appendChild(btn(U.toPick, "btn-primary", function () { finishCards(step); }));
+    else if (canMore) $actions.appendChild(btn(U.more, "btn-primary", function () { run.brk = false; save(); render(); }));
+    else $actions.appendChild(btn(U.toExp, "btn-primary", function () { finishCards(step); }));
     var sub = el("div", { class: "row" });
-    var enough = daily ? H.cardsEnoughNear : U.enoughNear;
-    if (run.i > 0) sub.appendChild(btn(U.undo, "btn-ghost", function () { undoCard(); save(); render(); }));
-    if (run.near.length >= enough) sub.appendChild(btn(U.finishEarly + "（" + run.near.length + "）", "btn-ghost", function () { finishCards(step); }));
-    if (sub.childNodes.length) $actions.appendChild(sub);
+    if (n && canMore) sub.appendChild(btn(U.more, "btn-ghost btn-mini", function () { run.brk = false; save(); render(); }));
+    sub.appendChild(btn(U.stop, "btn-ghost btn-mini", function () { stopCards(); }));
+    $actions.appendChild(sub);
   }
   function undoCard() {
     var run = state.cardRun;
-    if (!run || run.i <= 0) return;
-    run.i = Math.min(run.i, C.ideaCards.length) - 1;
-    var id = C.ideaCards[run.i].id, k = run.near.indexOf(id);
-    if (k >= 0) run.near.splice(k, 1);
+    if (!run.snaps || !run.snaps.length) return;
+    var prev = run.snaps.pop();
+    var snaps = run.snaps;
+    state.cardRun = prev; prev.snaps = snaps;
+    state.answers.ideal_cards = prev.near.slice();
+  }
+  // 「今日はここまで」：選んだ所までを残して休む（1枚でも選んでいれば今日の1歩）
+  function stopCards() {
+    var run = state.cardRun;
+    state.answers.ideal_cards = run.near.slice();
+    if (run.n > 0) { recordDay(); }
+    run.cur = null;
+    if (state.daily && state.pos === state.daily.step) state.daily.done = run.n > 0;
+    state.edit = null;
+    go("rest", { noHistory: true });
   }
   function finishCards(step) {
     var daily = dailyNow();
-    var near = state.cardRun.near.slice();
+    var run = state.cardRun;
+    var near = run.near.slice();
+    run.brk = false; run.cur = null; run.roundN = 0;
     state.answers.ideal_cards = near;
     answered(step.key);
     var to;
@@ -407,7 +563,7 @@
         if (daily) completeDaily(state.finished ? null : step.next);
         else if (state.edit) finishEdit(step);
         else go(step.next);
-      } }, [CARDS[id] || id]);
+      } }, [cardTextOf(state, id)]);
     })));
     if (state.history.length && !state.edit && !daily) $actions.appendChild(btn(C.buttons.back, "btn-secondary btn-small", back));
   }
@@ -417,6 +573,7 @@
     state.history.push({ pos: state.pos, edit: state.edit });
     state.edit = queue ? { queue: queue } : { returnTo: state.pos };
     state.pos = stepId;
+    if (STEPS[stepId].type === "cards") state.cardRun = newRun(state.answers.ideal_cards || []);
     save(); render(); window.scrollTo(0, 0);
   }
   function finishEdit(step, skipped) {

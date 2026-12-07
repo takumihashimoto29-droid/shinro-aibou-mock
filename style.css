@@ -232,3 +232,22 @@ details.exps summary { cursor: pointer; color: var(--sub); font-size: 14px; }
 .gbar-label { flex: 0 0 4.5em; color: var(--text); }
 .gbar-track { flex: 1; height: 8px; background: #fff; border-radius: 999px; overflow: hidden; }
 .gbar-fill { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+
+/* カードの種類（掘り下げ・組み合わせ・自分の言葉） */
+.idea-card { flex-direction: column; gap: 8px; padding-top: 52px; }
+.card-badge {
+  position: absolute; top: 12px; right: 14px; font-size: 12px; font-weight: 700;
+  color: var(--accent); background: var(--card); border-radius: 999px; padding: 2px 10px;
+}
+.idea-card.dig { border-color: #2E6BD6; background: #F6F9FF; }
+.idea-card.mix { border-style: dashed; }
+.idea-card.own { border-color: var(--sub); cursor: default; touch-action: auto; user-select: auto; -webkit-user-select: auto; }
+.dig-from { font-size: 13px; color: var(--sub); }
+.card-tag { font-size: 12px; color: var(--sub); margin-top: 4px; }
+.own-text { font-size: 18px; font-weight: 700; margin-top: 18px; }
+.own-input { min-height: 84px; font-size: 16px; }
+.stamp-near { top: 44px; }
+.stamp-far { top: 44px; }
+.btn-mini { min-height: 44px; font-size: 13px; padding: 0 4px; }
+.near-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.chip { background: var(--card); color: var(--text); border-radius: 999px; padding: 4px 12px; font-size: 13px; }

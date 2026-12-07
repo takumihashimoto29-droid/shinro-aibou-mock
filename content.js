@@ -4,7 +4,7 @@
  *
  * 中核となるアクション（12/7 決定）：アバウトな理想のカードを、親指だけで「近い」ものを選んでいく。
  *   → 最初の問いは type: "cards"（カード選び）→ type: "pick"（一番近い1枚）→「なんで？」
- *   → カードの中身は ideaCards にまとめてある
+ *   → カードの中身は cards.js にまとめてある
  *
  * まだ決まっていないこと（共通仕様 20261207 より）は「【仮】」と書いた所に仮置きしている。
  *   - 「誰かに話す」段階で聞き手に何を渡すか        → share
@@ -57,36 +57,32 @@ window.AIBOU_CONTENT = {
     fullbody: "hassy_fullbody_crop.jpg",
   },
 
-  // アバウトな理想のカード（職業名は入れない）。id は保存に使うので、文言を変えても id は変えない
-  ideaCards: [
-    { id: "rich", text: "お金持ちになりたい" },
-    { id: "family", text: "安定した家庭を持ちたい" },
-    { id: "helpful", text: "人の役に立ちたい" },
-    { id: "likework", text: "好きなことを仕事にしたい" },
-    { id: "famous", text: "有名になりたい" },
-    { id: "freetime", text: "自由な時間がほしい" },
-    { id: "team", text: "仲間と何かを成し遂げたい" },
-    { id: "sports", text: "スポーツに関わり続けたい" },
-    { id: "local", text: "地元で暮らしたい" },
-    { id: "world", text: "世界で活躍したい" },
-    { id: "create", text: "新しいものを生み出したい" },
-    { id: "teach", text: "誰かに何かを教えたい" },
-    { id: "nature", text: "自然の近くで暮らしたい" },
-    { id: "travel", text: "いろんな場所を旅したい" },
-    { id: "expert", text: "専門家として頼られたい" },
-    { id: "own", text: "自分のお店や会社を持ちたい" },
-    { id: "smile", text: "まわりの人を笑顔にしたい" },
-    { id: "learn", text: "ずっと学び続けたい" },
-  ],
+  // 理想カードの中身（分類・掘り下げ・組み合わせ・出し方）は cards.js にある。ここは画面の文言だけ
   cardsUI: {
     near: "近い",
     far: "ちがう",
     undo: "ひとつもどる",
-    // 「近い」がこの枚数以上になったら「ここまでで選ぶ」を出す
-    enoughNear: 3,
+    stop: "今日はここまで",
     finishEarly: "ここまでで選ぶ",
+    enoughNear: 3, // 「近い」がこの枚数以上で「ここまでで選ぶ」を出す
     swipeHint: "右にスワイプで「近い」、左で「ちがう」",
-    noneNearLine: "ぴったりのカードがなくても大丈夫。経験から考えてみよう。",
+    progress: "区切りまで あと{n}枚",
+    digLabel: "掘り下げ",
+    digFrom: "「{parent}」が近いなら…",
+    mixLabel: "組み合わせ",
+    ownLabel: "自分の言葉で",
+    ownText: "どのカードもしっくりこない？ 自分の言葉で書いてみよう",
+    ownPlaceholder: "例：好きな人たちと、小さな島で暮らしたい",
+    ownSave: "これを「近い」にする",
+    ownSkip: "今はいい",
+    breakTitle: "「近い」が {n}枚 たまったよ",
+    breakTitleNone: "まだ「近い」はないね",
+    breakLine: "ここで一番近い1枚を選んでもいいし、もう少し見てもいいよ。",
+    breakLineNone: "ぴったりがなくても大丈夫。もう少し見るか、経験から考えてみよう。",
+    breakLast: "今日はここまで見れば十分。",
+    toPick: "いちばん近い1枚を選ぶ",
+    more: "もう少し見る",
+    toExp: "経験から考える",
   },
 
   steps: [

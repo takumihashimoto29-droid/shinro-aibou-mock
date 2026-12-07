@@ -229,7 +229,7 @@ details.exps summary { cursor: pointer; color: var(--sub); font-size: 14px; }
 .growth-head b { color: var(--accent); }
 .growth-bars { margin-top: 4px; }
 .gbar { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 3px 0; }
-.gbar-label { flex: 0 0 4.5em; color: var(--text); }
+.gbar-label { flex: 0 0 5.6em; color: var(--text); white-space: nowrap; }
 .gbar-track { flex: 1; height: 8px; background: #fff; border-radius: 999px; overflow: hidden; }
 .gbar-fill { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
 
@@ -251,3 +251,17 @@ details.exps summary { cursor: pointer; color: var(--sub); font-size: 14px; }
 .btn-mini { min-height: 44px; font-size: 13px; padding: 0 4px; }
 .near-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .chip { background: var(--card); color: var(--text); border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+
+/* 自分の発見・前の理想・足あと */
+.finds { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 10px 14px; margin: 12px 0; }
+.finds-title { font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 4px; }
+.chip.find { background: #FFF4DC; color: #6B4200; }
+.history { background: #fff; border: 1px dashed var(--line); border-radius: 14px; padding: 10px 12px; margin: 8px 0; }
+.hist-row { margin: 6px 0; font-size: 14px; }
+.hist-label { font-size: 12px; color: var(--sub); }
+.hist-old { color: var(--sub); }
+.hist-old b, .hist-now b { font-size: 12px; margin-right: 6px; }
+.hist-now { color: var(--text); font-weight: 700; }
+.hist-arrow { color: var(--accent); line-height: 1.2; }
+.trail .trail-item { background: #FFF8EA; border-radius: 12px; padding: 8px 12px; margin: 6px 0; font-size: 15px; }
+.trail-date { display: inline-block; font-size: 12px; color: #8A5300; margin-right: 8px; font-weight: 700; }

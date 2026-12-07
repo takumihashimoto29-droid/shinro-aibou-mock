@@ -50,6 +50,9 @@
       lastOpen: TODAY, days: { last: null, streak: 0, total: 0 }, daily: null,
       ms: {}, milestone: null, reward: null, rewardN: 0,
       customCards: {}, // 組み合わせカード・自分の言葉カード（id → {text, tag}）
+      past: {},        // 書き直す前の答え（key → [{text, date}]）
+      walked: [],      // 歩んだ一歩（{text, date}）
+      walkLast: null,  // 前回の「次の一歩やった？」（{text, date, result}）
     };
   }
   function ansOf(s, key) {
@@ -61,7 +64,7 @@
   }
   function cardTextOf(s, id) { return CARDS[id] || (s.customCards && s.customCards[id] && s.customCards[id].text) || ""; }
   function hasProgress(s) { return Object.keys(s.answers).some(function (k) { return ansOf(s, k); }); }
-  function isPos(p) { return p === "roadmap" || p === "share" || p === "done" || p === "rest" || !!STEPS[p]; }
+  function isPos(p) { return p === "roadmap" || p === "share" || p === "done" || p === "rest" || p === "walk" || !!STEPS[p]; }
 
   function load() {
     try {
@@ -86,6 +89,11 @@
       if (s.daily && STEPS[s.daily.after]) return s.daily.after;
       return C.config.firstStep;
     }
+    // 「明日できる一歩」が書いてあれば、まず「やってみた？」を聞く（まだやっていない一歩だけ。「まだ」の次の日は1回休む）
+    var nextStep = ansOf(s, "next_step"), last = s.walkLast;
+    var doneIt = last && last.text === nextStep && last.result === "done";
+    var restAfterNotYet = last && last.text === nextStep && last.result === "notyet" && s.daily && s.daily.step === "walk";
+    if (nextStep && !doneIt && !restAfterNotYet) return "walk";
     var items = [];
     C.roadmap.blocks.forEach(function (b) { items = items.concat(b.items); });
     var all = items.concat(C.roadmap.experiences);
@@ -101,7 +109,7 @@
     var step = chooseDaily(s);
     s.daily = { date: TODAY, step: step, done: false, after: null };
     s.pos = step; s.edit = null; s.history = [];
-    if (STEPS[step].type === "cards") s.cardRun = continueRun(s.cardRun, s);
+    if (STEPS[step] && STEPS[step].type === "cards") s.cardRun = continueRun(s.cardRun, s);
   }
   function dailyNow() {
     return !!(state.daily && !state.daily.done && state.daily.date === TODAY && state.pos === state.daily.step && !state.edit);
@@ -165,6 +173,7 @@
   }
   function go(pos, opts) {
     opts = opts || {};
+    origin = null;
     if (!opts.noHistory) state.history.push({ pos: state.pos, edit: state.edit });
     if (state.history.length > 60) state.history.shift();
     state.pos = pos;
@@ -174,6 +183,7 @@
     window.scrollTo(0, 0);
   }
   function back() {
+    origin = null;
     var h = state.history.pop();
     if (!h) return;
     state.pos = h.pos; state.edit = h.edit;
@@ -199,15 +209,154 @@
     if (!state.ms.roadmap && state.finished && roadmapComplete()) { state.ms.roadmap = true; state.milestone = "roadmap"; }
   }
   // 答えたとき（1行・カード1枚・「うまく言えない」も1歩）
+  // ごほうび①：自分の発見（本人の言葉・選んだカードの分類を数えて返す）。絵は順番に変わる
   function answered(key, kind) {
     recordDay();
+    keepPast(key);
     if (kind === "unsaid") state.reward = H.unsaidReward;
     else {
-      state.reward = H.rewards[state.rewardN % H.rewards.length];
+      var cur = key === "ideal_cards" || key === "ideal_best" ? lastCardDoc(key) : { text: ans(key), tag: null, kind: "text" };
+      state.reward = { pose: H.rewards[state.rewardN % H.rewards.length].pose, text: discoveryLine(cur) };
       state.rewardN++;
       if (key && state.marks[key]) { delete state.marks[key]; state.milestone = "rewrite"; state.rewritten = true; }
     }
     checkMilestones();
+  }
+
+  // ---------- 自分の発見：数えるだけ（解釈しない） ----------
+  var DS = C.discover;
+  function cardDoc(id) {
+    var t = cardTextOf(state, id);
+    var tag = CARD[id] ? CARD[id].tag : (state.customCards[id] && state.customCards[id].tag);
+    return { text: t, tag: tag && tag !== "own" ? tag : null, kind: "card" };
+  }
+  function lastCardDoc(key) {
+    if (key === "ideal_best" && state.answers.ideal_best) return cardDoc(state.answers.ideal_best);
+    var near = state.answers.ideal_cards || [];
+    return near.length ? cardDoc(near[near.length - 1]) : { text: "", tag: null, kind: "card" };
+  }
+  // 材料：書いた答え（文字の問い）＋「近い」にしたカード
+  function docs() {
+    var list = [];
+    C.steps.forEach(function (st) {
+      if (st.type) return;
+      if (list.some(function (d) { return d.key === st.key; })) return;
+      var t = ans(st.key);
+      if (t) list.push({ key: st.key, text: t, tag: null, kind: "text" });
+    });
+    (state.answers.ideal_cards || []).forEach(function (id) { var d = cardDoc(id); if (d.text) list.push(d); });
+    return list;
+  }
+  // 言葉の取り出し：漢字2文字以上・カタカナ2文字以上・漢字1文字＋送りがな1文字（伝え・支え など）。答えごとに1回だけ数える
+  function words(text) {
+    var m = String(text).match(/[一-龠々〆ヵヶ]{2,}|[ァ-ヴー]{2,}|[一-龠々][ぁ-ゖ](?=[ぁ-ゖ])/g) || [];
+    var seen = {};
+    return m.filter(function (w) { if (seen[w] || DS.stopwords.indexOf(w) >= 0) return false; seen[w] = 1; return true; });
+  }
+  function counts() {
+    var tag = {}, word = {};
+    docs().forEach(function (d) {
+      if (d.tag) tag[d.tag] = (tag[d.tag] || 0) + 1;
+      words(d.text).forEach(function (w) { word[w] = (word[w] || 0) + 1; });
+    });
+    return { tag: tag, word: word };
+  }
+  function short(t) { t = String(t); return t.length > 26 ? t.slice(0, 25) + "…" : t; }
+  function discoveryLine(cur) {
+    var echo = (cur.kind === "card" ? DS.echoCard : DS.echoWrote).replace("{text}", short(cur.text));
+    if (!cur.text || docs().length < DS.minMaterials) return echo;
+    var c = counts(), best = null;
+    if (cur.tag && c.tag[cur.tag] >= 2) best = { n: c.tag[cur.tag], line: DS.tagLine.replace("{label}", TAGLABEL[cur.tag]).replace("{n}", c.tag[cur.tag]) };
+    words(cur.text).forEach(function (w) {
+      var n = c.word[w];
+      if (n >= 2 && (!best || n > best.n)) best = { n: n, line: DS.wordLine.replace("{word}", w).replace("{n}", n) };
+    });
+    return best ? best.line : echo;
+  }
+  // 一覧：2回以上出てきたもの（多い順）
+  function findsList() {
+    var c = counts(), list = [];
+    Object.keys(c.tag).forEach(function (t) { if (c.tag[t] >= 2) list.push({ n: c.tag[t], text: DS.tagCount.replace("{label}", TAGLABEL[t]).replace("{n}", c.tag[t]) }); });
+    Object.keys(c.word).forEach(function (w) { if (c.word[w] >= 2) list.push({ n: c.word[w], text: DS.wordCount.replace("{word}", w).replace("{n}", c.word[w]) }); });
+    return list.sort(function (a, b) { return b.n - a.n; }).slice(0, 12);
+  }
+  function findsCard(title) {
+    var list = findsList();
+    return el("div", { class: "finds" }, [
+      el("div", { class: "finds-title", text: title }),
+      list.length ? el("div", { class: "near-chips" }, list.map(function (f) { return el("span", { class: "chip find", text: f.text }); }))
+                  : el("p", { class: "sub", text: DS.empty }),
+    ]);
+  }
+
+  // ---------- ごほうび②：書き直す前の答えを残す ----------
+  var origin = null; // 今の画面を開いたときの答え（{pos, key, val}）
+  function keepPast(key) {
+    if (!origin || origin.key !== key || DS.historyKeys.indexOf(key) < 0) return;
+    var now = ans(key);
+    if (origin.val && now && origin.val !== now) {
+      var list = state.past[key] || (state.past[key] = []);
+      list.push({ text: origin.val, date: TODAY });
+    }
+    origin = { pos: origin.pos, key: key, val: now };
+  }
+  function historyCard() {
+    var rows = [];
+    DS.historyKeys.forEach(function (k) {
+      var list = state.past[k];
+      if (!list || !list.length) return;
+      var items = list.slice(-2).map(function (p) {
+        return el("div", { class: "hist-old" }, [el("b", { text: DS.historyBefore.replace("{date}", p.date.slice(5).replace("-", "/")) }), "「" + p.text + "」"]);
+      });
+      rows.push(el("div", { class: "hist-row" }, [el("div", { class: "hist-label", text: labelOf(k) })].concat(items).concat([
+        el("div", { class: "hist-arrow", text: "↓" }),
+        el("div", { class: "hist-now" }, [el("b", { text: DS.historyNow }), "「" + ans(k) + "」"]),
+      ])));
+    });
+    if (!rows.length) return null;
+    return el("div", { class: "history" }, [el("div", { class: "finds-title", text: DS.historyTitle })].concat(rows));
+  }
+
+  // ---------- ごほうび③：「次の一歩やった？」 ----------
+  function renderWalk() {
+    var W = H.walk, stepText = ans("next_step");
+    $stage.textContent = C.sections.next.label + "｜" + H.todayLabel;
+    $screen.appendChild(dailyBanner());
+    $screen.appendChild(hassy("point", W.line));
+    $screen.appendChild(el("h1", { class: "question", text: W.question.replace("{step}", stepText) }));
+    if (state.walked.length) $screen.appendChild(el("p", { class: "sub", text: W.trailCount.replace("{n}", state.walked.length) }));
+    $screen.appendChild(growthCard());
+    var row = el("div", { class: "row" });
+    row.appendChild(btn(W.notYet, "btn-secondary btn-choice", function () {
+      recordDay();
+      state.walkLast = { text: stepText, date: TODAY, result: "notyet" };
+      state.reward = W.notYetReward;
+      completeDaily(null);
+    }));
+    row.appendChild(btn(W.done, "btn-primary btn-choice", function () {
+      recordDay();
+      state.walked.push({ text: stepText, date: TODAY });
+      state.walkLast = { text: stepText, date: TODAY, result: "done" };
+      state.reward = W.doneReward;
+      if (state.walked.length === 1) state.milestone = "firstWalk";
+      else if (state.walked.length === 3) state.milestone = "walk3";
+      state.daily.walked = true;
+      completeDaily(null);
+    }));
+    $actions.appendChild(row);
+    $actions.appendChild(btn(W.rewrite, "btn-ghost", function () {
+      // 一歩を書き直す：今日の1問を「明日できる一歩」に切りかえる
+      state.daily.step = "next3"; state.daily.rewriteStep = true;
+      go("next3", { noHistory: true });
+    }));
+  }
+  function trailCard() {
+    if (!state.walked.length) return null;
+    var W = H.walk;
+    return el("section", { class: "block trail" }, [el("h3", { text: W.trailTitle })].concat(
+      state.walked.slice().reverse().map(function (w) {
+        return el("div", { class: "trail-item" }, [el("span", { class: "trail-date", text: w.date.slice(5).replace("-", "/") }), w.text]);
+      })));
   }
   // 今日の1問が終わった → 「できた」画面へ
   function completeDaily(after) {
@@ -224,6 +373,7 @@
     ]);
   }
   function renderStep(step) {
+    if (!origin || origin.pos !== state.pos) origin = { pos: state.pos, key: step.key, val: ans(step.key) };
     var sec = C.sections[step.section];
     var editing = !!state.edit;
     var daily = dailyNow();
@@ -234,6 +384,7 @@
     if (step.lineIfSkipped && !ans(step.lineIfSkipped.from)) line = step.lineIfSkipped.text;
     if (daily) line = !state.finished ? H.dailyLines.flow : state.marks[step.key] ? H.dailyLines.marked : ans(step.key) ? H.dailyLines.again : H.dailyLines.empty;
     else if (rewritingMark) line = C.rewriteLine;
+    if (daily && state.daily.rewriteStep) line = H.walk.rewriteLine;
     if (daily) $screen.appendChild(dailyBanner());
     $screen.appendChild(hassy(rewritingMark ? "idea" : step.pose, line));
 
@@ -243,6 +394,8 @@
     $screen.appendChild(el("h1", { class: "question", text: q }));
     if (step.sub) $screen.appendChild(el("p", { class: "sub", text: step.sub }));
 
+    // 軸を書くときは「自分の発見」を材料として見せる
+    if (step.section === "axis") $screen.appendChild(findsCard(DS.axisTitle));
     var refs = (step.refs || []).filter(function (k) { return ans(k); });
     if (refs.length) {
       $screen.appendChild(el("div", { class: "refs" }, [el("div", { class: "refs-title", text: "これまでに書いたこと" })].concat(
@@ -472,6 +625,10 @@
         if (card.id !== "own") run.seen.push(card.id);
         if (isNear) {
           if (run.near.indexOf(id) < 0) run.near.push(id);
+          state.answers.ideal_cards = run.near.slice();
+          state.reward = { pose: H.rewards[state.rewardN % H.rewards.length].pose, text: discoveryLine(cardDoc(id)) };
+          state.rewardN++;
+          recordDay();
           if (card.tag !== "own") run.w[card.tag] = Math.min(D.weightMax, weightOf(run, card.tag) * D.weightUp);
           // 掘り下げ：一段具体的なカードを次に出す
           var kids = CARD[id] ? CARD[id].kids.filter(function (k) { return run.seen.indexOf(k) < 0 && run.queue.indexOf(k) < 0; }) : [];
@@ -542,6 +699,7 @@
 
   // ---------- 近いカードから1枚選ぶ ----------
   function renderPick(step) {
+    if (!origin || origin.pos !== state.pos) origin = { pos: state.pos, key: step.key, val: ans(step.key) };
     var sec = C.sections[step.section];
     var daily = dailyNow();
     var near = state.answers.ideal_cards || [];
@@ -604,6 +762,8 @@
       var n = b.items.filter(function (it) { return ans(it.key); }).length;
       return { title: b.title, ratio: n / b.items.length };
     });
+    // 歩んだ一歩も育ち具合に入れる
+    parts.push({ title: H.walk.growthLabel, ratio: Math.min(1, state.walked.length / H.walk.growthGoal) });
     var total = parts.reduce(function (a, p) { return a + p.ratio; }, 0) / parts.length;
     var stage = H.stages[0];
     H.stages.forEach(function (s) { if (total >= s.min) stage = s; });
@@ -657,7 +817,10 @@
     $screen.appendChild(growthCard());
     // 次にやることは1つだけ ＋「今日はここまで」
     var after = state.daily && state.daily.after;
-    if (after && STEPS[after]) $actions.appendChild(btn(H.continueFlow, "btn-primary", function () { go(after, { noHistory: true }); }));
+    if (state.daily && state.daily.walked) {
+      $screen.appendChild(trailCard());
+      $actions.appendChild(btn(H.walk.nextButton, "btn-primary", function () { state.daily.walked = false; state.pos = "roadmap"; startEdit("next3"); }));
+    } else if (after && STEPS[after]) $actions.appendChild(btn(H.continueFlow, "btn-primary", function () { go(after, { noHistory: true }); }));
     else $actions.appendChild(btn(H.toRoadmap, "btn-primary", function () { go("roadmap", { noHistory: true }); }));
     $actions.appendChild(btn(H.stop, "btn-ghost", function () { go("rest", { noHistory: true }); }));
   }
@@ -699,10 +862,12 @@
     $screen.appendChild(row);
     $screen.appendChild(growthCard());
     $screen.appendChild(el("p", { class: "sub", text: "タップすると、その問いに戻って書き直せます。" }));
-    C.roadmap.blocks.forEach(function (b) {
+    C.roadmap.blocks.forEach(function (b, bi) {
       $screen.appendChild(el("section", { class: "block" }, [el("h3", { text: b.title })].concat(
-        b.items.map(function (it) { return item(it, { editable: true }); }))));
+        b.items.map(function (it) { return item(it, { editable: true }); })).concat([bi === 0 ? historyCard() : null])));
     });
+    var trail = trailCard(); if (trail) $screen.appendChild(trail);
+    $screen.appendChild(findsCard(DS.title));
     var exps = C.roadmap.experiences.filter(function (it) { return ans(it.key) || state.marks[it.key]; });
     if (exps.length) {
       $screen.appendChild(el("details", { class: "exps" }, [el("summary", { text: "たまった経験（" + exps.length + "）" })].concat(
@@ -788,6 +953,7 @@
     else if (state.pos === "share") renderShare();
     else if (state.pos === "done") renderDone();
     else if (state.pos === "rest") renderRest();
+    else if (state.pos === "walk") renderWalk();
     else {
       var st = STEPS[state.pos] || STEPS[C.config.firstStep];
       if (st.type === "cards") renderCards(st);

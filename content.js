@@ -346,7 +346,49 @@ window.AIBOU_CONTENT = {
       axis: { title: "自分の軸が、初めて書けた！", text: "これがあなたのものさしになるよ。", pose: "guts" },
       roadmap: { title: "ロードマップがそろった！", text: "理想・軸・道すじ・次の一歩、ぜんぶに言葉が入ったよ。", pose: "guts" },
       rewrite: { title: "言えなかった所を、書き直せた！", text: "ジブンゴーストバスター成功。また誰かに話してみよう。", pose: "surprise" },
+      firstWalk: { title: "最初の一歩を歩いた！", text: "決めたことを、ほんとうにやったね。足あとに残しておくよ。", pose: "guts" },
+      walk3: { title: "歩んだ一歩が3つたまった！", text: "足あとが増えてきたね。ロードマップの木にも入っているよ。", pose: "guts" },
     },
+
+    // 「次の一歩やった？」（その先の報酬）。効果（夢がかなう等）は約束しない
+    walk: {
+      question: "前に決めた一歩「{step}」、やってみた？",
+      line: "どっちでも大丈夫。正直に押してね。",
+      done: "やった",
+      notYet: "まだ",
+      rewrite: "一歩を書き直す",
+      rewriteLine: "一歩は小さくしていいよ。明日できそうなことを1つ。",
+      doneReward: { pose: "guts", text: "やったね！ 歩んだ一歩として、足あとに残したよ。" },
+      notYetReward: { pose: "torso", text: "まだでも大丈夫。今日やってもいいし、一歩を小さくしてもいいよ。" },
+      nextButton: "次の一歩を決める",
+      trailTitle: "足あと（歩んだ一歩）",
+      trailCount: "歩んだ一歩 {n}歩",
+      growthLabel: "歩んだ一歩",
+      growthGoal: 5, // 育ち具合のメーターで「満タン」とみなす歩数
+    },
+  },
+
+  // 自分の発見（毎回の報酬）：本人が書いた言葉・選んだカードの言葉と分類を数えて返すだけ。
+  // アプリが解釈したり、性格や向いている進路を言ったりはしない
+  discover: {
+    minMaterials: 3, // 答え・「近い」カードがこの数より少ないうちは、今の答えをそのまま返す
+    echoWrote: "「{text}」って書いたね。",
+    echoCard: "「{text}」を選んだね。",
+    tagLine: "「{label}」のカードを選ぶのは{n}回目だね。",
+    wordLine: "「{word}」が{n}回出てきたね。",
+    title: "自分の発見",
+    lead: "あなたの答えと選んだカードに、何度も出てきたもの。",
+    axisTitle: "自分の発見（軸を書く材料）",
+    empty: "答えていくと、何度も出てくる言葉がここにたまるよ。",
+    tagCount: "カード「{label}」×{n}",
+    wordCount: "「{word}」×{n}",
+    // 数えない言葉（どの答えにも出やすい言葉）
+    stopwords: ["自分", "今日", "明日", "一番", "思っ", "言っ", "書い", "行っ", "出来", "何か", "人生", "将来", "10年後"],
+    // 書き直したとき、前の答えを残して並べて見せる項目
+    historyKeys: ["ideal", "ideal_best", "ideal_why"],
+    historyTitle: "前はこう書いていた → 今はこう",
+    historyBefore: "前（{date}）",
+    historyNow: "今",
   },
 
   // 書き直すときに出す、深掘りの4つの視点（足りない所を見つける物差し）

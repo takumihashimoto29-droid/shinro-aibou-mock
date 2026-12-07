@@ -2,12 +2,16 @@
  * content.js — 問いの文言・順番・分岐・ハッシーのひとことを、すべてここにまとめる。
  * 画面のしくみ（app.js）は触らずに、このファイルだけ差し替えれば中身が変わる。
  *
+ * 中核となるアクション（12/7 決定）：アバウトな理想のカードを、親指だけで「近い」ものを選んでいく。
+ *   → 最初の問いは type: "cards"（カード選び）→ type: "pick"（一番近い1枚）→「なんで？」
+ *   → カードの中身は ideaCards にまとめてある
+ *
  * まだ決まっていないこと（共通仕様 20261207 より）は「【仮】」と書いた所に仮置きしている。
- *   - 中核となるアクション（開いて最初にやる1つの行動）→ config.firstStep / config.onReopen
  *   - 「誰かに話す」段階で聞き手に何を渡すか        → share
  *   - 一番の狙いにするギャップ                        → 今は特定のギャップに寄せていない
  *
  * step の項目
+ *   type      : なし＝1行書く問い / "cards"＝カードを1枚ずつ「近い」「ちがう」で選ぶ / "pick"＝近いカードから1枚選ぶ
  *   id        : 問いの名前（next / skipNext / roadmap から指す）
  *   section   : 上に出す段階の名前（sections のキー）
  *   key       : 答えをためる場所。同じ key を持つ問いは同じ答えを書き直す
@@ -16,15 +20,16 @@
  *   refs      : 上に参考として見せる、これまでの答え（key の配列）
  *   pose/line : ハッシーの絵（poses の名前）とひとこと
  *   next      : 1行でも書いて「次へ」を押したときの行き先（"roadmap" でまとめ画面）
- *   skipNext  : 空欄のまま、または「わからない・書けない」を押したときの行き先
+ *   skipNext  : 空欄のまま「とばして次へ」、または「うまく言えない」を押したときの行き先
  *               （行き止まりを作らない。選ばせずにそのまま進む）
+ *               「うまく言えない」を押した問いには、自動で「言えなかった所」の印がつく
  */
 window.AIBOU_CONTENT = {
   appName: "進路の相棒",
 
   config: {
-    // 【仮】中核アクション：開いて最初に出す問い。今は「理想の問い」
-    firstStep: "ideal1",
+    // 中核アクション：開いて最初に出すのは、理想カードを選ぶ画面
+    firstStep: "cards",
     // 【仮】2回目以降に開いたとき："resume"（続きの問いから）/ "first"（いつも firstStep から）
     onReopen: "resume",
   },
@@ -51,21 +56,61 @@ window.AIBOU_CONTENT = {
     fullbody: "hassy_fullbody_crop.jpg",
   },
 
+  // アバウトな理想のカード（職業名は入れない）。id は保存に使うので、文言を変えても id は変えない
+  ideaCards: [
+    { id: "rich", text: "お金持ちになりたい" },
+    { id: "family", text: "安定した家庭を持ちたい" },
+    { id: "helpful", text: "人の役に立ちたい" },
+    { id: "likework", text: "好きなことを仕事にしたい" },
+    { id: "famous", text: "有名になりたい" },
+    { id: "freetime", text: "自由な時間がほしい" },
+    { id: "team", text: "仲間と何かを成し遂げたい" },
+    { id: "sports", text: "スポーツに関わり続けたい" },
+    { id: "local", text: "地元で暮らしたい" },
+    { id: "world", text: "世界で活躍したい" },
+    { id: "create", text: "新しいものを生み出したい" },
+    { id: "teach", text: "誰かに何かを教えたい" },
+    { id: "nature", text: "自然の近くで暮らしたい" },
+    { id: "travel", text: "いろんな場所を旅したい" },
+    { id: "expert", text: "専門家として頼られたい" },
+    { id: "own", text: "自分のお店や会社を持ちたい" },
+    { id: "smile", text: "まわりの人を笑顔にしたい" },
+    { id: "learn", text: "ずっと学び続けたい" },
+  ],
+  cardsUI: {
+    near: "近い",
+    far: "ちがう",
+    undo: "ひとつもどる",
+    // 「近い」がこの枚数以上になったら「ここまでで選ぶ」を出す
+    enoughNear: 3,
+    finishEarly: "ここまでで選ぶ",
+    swipeHint: "右にスワイプで「近い」、左で「ちがう」",
+    noneNearLine: "ぴったりのカードがなくても大丈夫。経験から考えてみよう。",
+  },
+
   steps: [
     // ---- G 理想 ----
     {
-      id: "ideal1", section: "ideal", key: "ideal",
-      q: "何の制限もないとしたら、10年後、どこで、だれと、何をしていたい？",
-      sub: "1行でも、単語ひとつでも大丈夫。",
-      placeholder: "例：海の近くで、仲間と、何かをつくっている",
-      pose: "think", line: "正解はないよ。思いついたまま書いてみよう。",
-      next: "ideal2", skipNext: "exp1",
+      id: "cards", type: "cards", section: "ideal", key: "ideal_cards",
+      q: "10年後のあなたに、近い？",
+      sub: "直感でOK。親指で選んでいこう。",
+      pose: "think", line: "考えすぎなくていいよ。近い？ ちがう？",
+      next: "pick", skipNext: "exp1",
     },
     {
-      id: "ideal2", section: "ideal", key: "ideal_why",
-      q: "それはなぜ？",
-      refs: ["ideal"],
-      pose: "idea", line: "「なんで？」をひとつだけ。",
+      id: "pick", type: "pick", section: "ideal", key: "ideal_best",
+      q: "「近い」にした中で、いちばん近いのは？",
+      sub: "タップで1枚選んでね。",
+      pose: "point", line: "いいね。その中から1枚だけ。",
+      next: "why", skipNext: "why",
+    },
+    {
+      id: "why", section: "ideal", key: "ideal_why",
+      q: "なんで？",
+      qWithBest: "「{best}」。なんで？",
+      sub: "一言でいいよ。言葉にならなければ「うまく言えない」でOK。",
+      placeholder: "例：家族に楽をさせたいから",
+      pose: "think", line: "ひとつだけ聞かせて。",
       next: "exp1", skipNext: "exp1",
     },
 
@@ -75,7 +120,7 @@ window.AIBOU_CONTENT = {
       q: "時間を忘れるくらい夢中になったことは？",
       sub: "小さなことでいいよ。授業・部活・趣味・家のこと、なんでも。",
       pose: "torso", line: "理想が出てこなくても大丈夫。経験から考えよう。",
-      lineIfSkipped: { from: "ideal", text: "理想はあとで戻ってこよう。まずは経験から。" },
+      lineIfSkipped: { from: "ideal_why", text: "理想はあとで戻ってこよう。まずは経験から。" },
       next: "exp2", skipNext: "exp2",
     },
     {
@@ -134,8 +179,8 @@ window.AIBOU_CONTENT = {
     {
       id: "ideal3", section: "ideal", key: "ideal",
       q: "あなたの軸を見て、理想に書き足したい・書き直したいところはある？",
-      qIfEmpty: "軸が見えてきたね。あらためて、何の制限もないとしたら、10年後、どこで、だれと、何をしていたい？",
-      refs: ["axis"],
+      qIfEmpty: "軸が見えてきたね。選んだカードと軸を見て、何の制限もないとしたら、10年後、どこで、だれと、何をしていたい？",
+      refs: ["ideal_best", "ideal_cards", "ideal_why", "axis"],
       prefill: true,
       pose: "point", line: "理想に戻ってきたよ。",
       next: "path1", skipNext: "path1",
@@ -146,7 +191,7 @@ window.AIBOU_CONTENT = {
       id: "path1", section: "path", key: "path_other",
       q: "理想に近づく道は、ほかにもある？",
       sub: "大学・専門学校・就職だけじゃなく、枠を超えて広げてみよう。",
-      refs: ["ideal"],
+      refs: ["ideal", "ideal_best"],
       pose: "surprise", line: "「ほかには？」を考えると、道が増えるよ。",
       next: "path2", skipNext: "path2",
     },
@@ -197,8 +242,10 @@ window.AIBOU_CONTENT = {
     lineAfterRewrite: "書き直せたね。また誰かに話してみよう。",
     blocks: [
       { title: "理想", items: [
-        { key: "ideal", label: "10年後の理想", step: "ideal3" },
-        { key: "ideal_why", label: "それはなぜ", step: "ideal2" },
+        { key: "ideal_best", label: "いちばん近い理想", step: "pick" },
+        { key: "ideal_why", label: "なんで？", step: "why" },
+        { key: "ideal_cards", label: "近いと選んだカード", step: "cards" },
+        { key: "ideal", label: "10年後の理想（ことばで）", step: "ideal3" },
       ]},
       { title: "自分の軸", items: [
         { key: "axis", label: "自分の軸", step: "axis2" },
@@ -266,7 +313,8 @@ window.AIBOU_CONTENT = {
 
   buttons: {
     next: "次へ",
-    skip: "わからない・書けない",
+    skip: "うまく言えない",
+    skipEmpty: "とばして次へ",
     save: "書き直した",
     back: "もどる",
     toRoadmap: "ロードマップを見る",

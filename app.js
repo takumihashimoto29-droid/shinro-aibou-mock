@@ -4,7 +4,10 @@
   var C = window.AIBOU_CONTENT;
   var STORE_KEY = "aibou.v1";
   var STEPS = {};
-  C.steps.forEach(function (s) { STEPS[s.id] = s; });
+  var CARDS = {};
+  var KEYTYPE = {};
+  C.steps.forEach(function (s) { STEPS[s.id] = s; if (s.type) KEYTYPE[s.key] = s.type; });
+  C.ideaCards.forEach(function (c) { CARDS[c.id] = c.text; });
 
   var $screen = document.getElementById("screen");
   var $actions = document.getElementById("actions");
@@ -14,7 +17,7 @@
 
   // ---------- 保存 ----------
   function blank() {
-    return { answers: {}, marks: {}, pos: C.config.firstStep, history: [], edit: null, seenSafety: false, finished: false, rewritten: false };
+    return { answers: {}, marks: {}, cardRun: { i: 0, near: [] }, pos: C.config.firstStep, history: [], edit: null, seenSafety: false, finished: false, rewritten: false };
   }
   function load() {
     try {
@@ -45,7 +48,14 @@
     (children || []).forEach(function (c) { if (c) n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
     return n;
   }
-  function ans(key) { return (state.answers[key] || "").trim(); }
+  // 答えを文字にする（カードは id の配列・id で保存しているので、文言に直す）
+  function ans(key) {
+    var v = state.answers[key];
+    if (v == null) return "";
+    if (Array.isArray(v)) return v.map(function (id) { return CARDS[id] || id; }).join("／");
+    if (KEYTYPE[key] === "pick") return CARDS[v] || "";
+    return String(v).trim();
+  }
   function labelOf(key) {
     var all = [];
     C.roadmap.blocks.forEach(function (b) { all = all.concat(b.items); });
@@ -70,6 +80,7 @@
     if (state.history.length > 60) state.history.shift();
     state.pos = pos;
     if (pos === "roadmap") state.finished = true;
+    if (STEPS[pos] && STEPS[pos].type === "cards") state.cardRun = { i: 0, near: [] };
     save(); render();
     window.scrollTo(0, 0);
   }
@@ -77,6 +88,8 @@
     var h = state.history.pop();
     if (!h) return;
     state.pos = h.pos; state.edit = h.edit;
+    var st = STEPS[state.pos];
+    if (st && st.type === "cards" && state.cardRun.i >= C.ideaCards.length) undoCard(true);
     save(); render(); window.scrollTo(0, 0);
   }
 
@@ -94,6 +107,7 @@
 
     $screen.appendChild(el("div", { class: "section-tag" }, [sec.label, el("span", { class: "value", text: sec.value })]));
     var q = (step.qIfEmpty && !ans(step.key)) ? step.qIfEmpty : step.q;
+    if (step.qWithBest && ans("ideal_best")) q = step.qWithBest.replace("{best}", ans("ideal_best"));
     $screen.appendChild(el("h1", { class: "question", text: q }));
     if (step.sub) $screen.appendChild(el("p", { class: "sub", text: step.sub }));
 
@@ -111,15 +125,8 @@
 
     var ta = el("textarea", { class: "answer", rows: "4", "aria-label": "答え", placeholder: step.placeholder || "1行でOK" });
     ta.value = state.answers[step.key] || "";
-    ta.addEventListener("input", function () { state.answers[step.key] = ta.value; save(); });
     $screen.appendChild(ta);
-
-    if (!state.seenSafety) {
-      $screen.appendChild(el("p", { class: "note-safe" }, [
-        C.safety[0] + " ",
-        el("button", { class: "linkish", type: "button", onclick: openSheet, text: "安心のきまり" }),
-      ]));
-    }
+    safetyNote();
 
     // 下のボタン
     if (editing) {
@@ -128,13 +135,147 @@
     } else {
       var row = el("div", { class: "row" });
       if (state.history.length) row.appendChild(btn(C.buttons.back, "btn-secondary btn-back btn-small", back));
-      row.appendChild(btn(C.buttons.next, "btn-primary", function () {
+      // 空欄なら「とばして次へ」、書いたら「次へ」
+      var nextBtn = btn(ans(step.key) ? C.buttons.next : C.buttons.skipEmpty, "btn-primary", function () {
         markSafetySeen();
-        go(ans(step.key) ? step.next : step.skipNext);
-      }));
+        if (ans(step.key)) { delete state.marks[step.key]; go(step.next); }
+        else go(step.skipNext);
+      });
+      row.appendChild(nextBtn);
       $actions.appendChild(row);
-      $actions.appendChild(btn(C.buttons.skip, "btn-ghost", function () { markSafetySeen(); go(step.skipNext); }));
+      // 「うまく言えない」：そのまま先へ進み、ここに「言えなかった所」の印を自動でつける
+      $actions.appendChild(btn(C.buttons.skip, "btn-ghost", function () {
+        markSafetySeen();
+        state.marks[step.key] = true;
+        go(step.skipNext);
+      }));
     }
+    ta.addEventListener("input", function () {
+      state.answers[step.key] = ta.value; save();
+      if (nextBtn) nextBtn.textContent = ta.value.trim() ? C.buttons.next : C.buttons.skipEmpty;
+    });
+  }
+  function safetyNote() {
+    if (state.seenSafety) return;
+    $screen.appendChild(el("p", { class: "note-safe" }, [
+      C.safety[0] + " ",
+      el("button", { class: "linkish", type: "button", onclick: openSheet, text: "安心のきまり" }),
+    ]));
+  }
+
+  // ---------- 理想カードを選ぶ（中核アクション） ----------
+  function renderCards(step) {
+    var sec = C.sections[step.section], U = C.cardsUI, cards = C.ideaCards;
+    var run = state.cardRun || (state.cardRun = { i: 0, near: [] });
+    if (run.i >= cards.length) run.i = cards.length - 1;
+    var card = cards[run.i];
+    $stage.textContent = sec.label + "｜" + sec.value;
+    $screen.appendChild(buddy(step.pose, step.line));
+    $screen.appendChild(el("h1", { class: "question", text: step.q }));
+    if (step.sub) $screen.appendChild(el("p", { class: "sub", text: step.sub }));
+
+    var bar = el("div", { class: "progress" }, [el("div", { class: "progress-fill" })]);
+    bar.firstChild.style.width = Math.round(run.i / cards.length * 100) + "%";
+    $screen.appendChild(el("div", { class: "progress-row" }, [bar,
+      el("span", { class: "progress-num", text: (run.i + 1) + " / " + cards.length }),
+      el("span", { class: "near-count", text: U.near + " " + run.near.length })]));
+
+    var $card = el("div", { class: "idea-card", role: "group", "aria-label": "理想カード" }, [
+      el("span", { class: "stamp stamp-near", text: U.near }),
+      el("span", { class: "stamp stamp-far", text: U.far }),
+      el("div", { class: "idea-text", text: card.text }),
+    ]);
+    $screen.appendChild(el("div", { class: "card-stage" }, [$card]));
+    $screen.appendChild(el("p", { class: "swipe-hint", text: U.swipeHint }));
+    safetyNote();
+
+    var busy = false;
+    function decide(isNear) {
+      if (busy) return; busy = true;
+      markSafetySeen();
+      $card.classList.add(isNear ? "fly-right" : "fly-left");
+      setTimeout(function () {
+        if (isNear) run.near.push(card.id);
+        run.i++;
+        save();
+        if (run.i >= cards.length) finishCards(step); else { render(); }
+      }, 220);
+    }
+    // スワイプ（左右）
+    var x0 = null, dx = 0;
+    $card.addEventListener("pointerdown", function (e) { x0 = e.clientX; dx = 0; $card.setPointerCapture(e.pointerId); $card.classList.add("dragging"); });
+    $card.addEventListener("pointermove", function (e) {
+      if (x0 === null) return;
+      dx = e.clientX - x0;
+      $card.style.transform = "translateX(" + dx + "px) rotate(" + (dx / 18) + "deg)";
+      $card.classList.toggle("lean-near", dx > 40);
+      $card.classList.toggle("lean-far", dx < -40);
+    });
+    function end() {
+      if (x0 === null) return;
+      x0 = null; $card.classList.remove("dragging");
+      if (dx > 80) decide(true);
+      else if (dx < -80) decide(false);
+      else { $card.style.transform = ""; $card.classList.remove("lean-near", "lean-far"); }
+    }
+    $card.addEventListener("pointerup", end);
+    $card.addEventListener("pointercancel", end);
+
+    var row = el("div", { class: "row" });
+    row.appendChild(btn(U.far, "btn-secondary btn-choice", function () { decide(false); }));
+    row.appendChild(btn(U.near, "btn-primary btn-choice", function () { decide(true); }));
+    $actions.appendChild(row);
+    var sub = el("div", { class: "row" });
+    if (run.i > 0) sub.appendChild(btn(U.undo, "btn-ghost", function () { undoCard(); save(); render(); }));
+    if (run.near.length >= U.enoughNear) sub.appendChild(btn(U.finishEarly + "（" + run.near.length + "）", "btn-ghost", function () { finishCards(step); }));
+    if (sub.childNodes.length) $actions.appendChild(sub);
+  }
+  function undoCard(fromEnd) {
+    var run = state.cardRun;
+    if (!run || run.i <= 0) return;
+    run.i = Math.min(run.i, C.ideaCards.length) - 1;
+    var id = C.ideaCards[run.i].id, k = run.near.indexOf(id);
+    if (k >= 0) run.near.splice(k, 1);
+  }
+  function finishCards(step) {
+    var near = state.cardRun.near.slice();
+    state.answers.ideal_cards = near;
+    if (!near.length) {
+      state.answers.ideal_best = null;
+      if (state.edit) return finishEdit(step);
+      return go(step.skipNext);
+    }
+    if (near.length === 1) {
+      state.answers.ideal_best = near[0];
+      if (state.edit) return finishEdit(step);
+      return go(STEPS[step.next].next);
+    }
+    if (near.indexOf(state.answers.ideal_best) < 0) state.answers.ideal_best = null;
+    if (state.edit) { state.history.push({ pos: state.pos, edit: state.edit }); state.pos = step.next; save(); render(); window.scrollTo(0, 0); return; }
+    go(step.next);
+  }
+
+  // ---------- 近いカードから1枚選ぶ ----------
+  function renderPick(step) {
+    var sec = C.sections[step.section];
+    var near = state.answers.ideal_cards || [];
+    $stage.textContent = sec.label + "｜" + sec.value;
+    $screen.appendChild(buddy(step.pose, step.line));
+    $screen.appendChild(el("h1", { class: "question", text: step.q }));
+    if (step.sub) $screen.appendChild(el("p", { class: "sub", text: step.sub }));
+    if (!near.length) {
+      $screen.appendChild(el("p", { class: "sub", text: "まだ「近い」にしたカードがありません。" }));
+      $actions.appendChild(btn("カードを選びなおす", "btn-primary", function () { go("cards"); }));
+      return;
+    }
+    $screen.appendChild(el("div", { class: "pick-list" }, near.map(function (id) {
+      var on = state.answers.ideal_best === id;
+      return el("button", { class: "pick" + (on ? " on" : ""), type: "button", onclick: function () {
+        state.answers.ideal_best = id; save();
+        if (state.edit) finishEdit(step); else go(step.next);
+      } }, [CARDS[id] || id]);
+    })));
+    if (state.history.length && !state.edit) $actions.appendChild(btn(C.buttons.back, "btn-secondary btn-small", back));
   }
   function markSafetySeen() { if (!state.seenSafety) { state.seenSafety = true; save(); } }
 
@@ -146,7 +287,11 @@
   }
   function finishEdit(step, skipped) {
     if (state.edit && state.edit.queue) {
-      if (!skipped) { delete state.marks[step.key]; state.rewritten = true; }
+      if (!skipped) {
+        delete state.marks[step.key];
+        var head = STEPS[state.edit.queue[0]]; if (head) delete state.marks[head.key];
+        state.rewritten = true;
+      }
       var rest = state.edit.queue.slice(1);
       if (rest.length) { state.edit = { queue: rest }; state.pos = rest[0]; save(); render(); window.scrollTo(0, 0); return; }
       state.edit = null;
@@ -183,7 +328,7 @@
       $screen.appendChild(el("section", { class: "block" }, [el("h3", { text: b.title })].concat(
         b.items.map(function (it) { return item(it, { editable: true }); }))));
     });
-    var exps = C.roadmap.experiences.filter(function (it) { return ans(it.key); });
+    var exps = C.roadmap.experiences.filter(function (it) { return ans(it.key) || state.marks[it.key]; });
     if (exps.length) {
       $screen.appendChild(el("details", { class: "exps" }, [el("summary", { text: "たまった経験（" + exps.length + "）" })].concat(
         exps.map(function (it) { return item(it, { editable: true }); }))));
@@ -209,7 +354,7 @@
     $screen.appendChild(el("p", { class: "sub", text: S.markLead }));
 
     var count = 0;
-    C.roadmap.blocks.forEach(function (b) {
+    shareBlocks().forEach(function (b) {
       var rows = b.items.map(function (it) {
         var on = !!state.marks[it.key];
         if (on) count++;
@@ -222,11 +367,17 @@
     });
 
     var queue = [];
-    C.roadmap.blocks.forEach(function (b) { b.items.forEach(function (it) { if (state.marks[it.key]) queue.push(it.step); }); });
+    shareBlocks().forEach(function (b) { b.items.forEach(function (it) { if (state.marks[it.key]) queue.push(it.step); }); });
     var b1 = btn(C.buttons.rewriteMarked + "（" + count + "）", "btn-primary", function () { if (queue.length) startEdit(queue[0], queue); });
     if (!count) b1.disabled = true, b1.style.opacity = ".45";
     $actions.appendChild(b1);
     $actions.appendChild(btn(C.buttons.backToRoadmap, "btn-ghost", function () { go("roadmap"); }));
+  }
+
+  // 人に見せる画面で並べるもの：ロードマップ＋（書いたか印のある）経験
+  function shareBlocks() {
+    var exps = C.roadmap.experiences.filter(function (it) { return ans(it.key) || state.marks[it.key]; });
+    return exps.length ? C.roadmap.blocks.concat([{ title: "経験", items: exps }]) : C.roadmap.blocks;
   }
 
   // ---------- メニュー（安心のきまり・消す・クレジット） ----------
@@ -259,7 +410,12 @@
     document.getElementById("brand").textContent = C.appName;
     if (state.pos === "roadmap") renderRoadmap();
     else if (state.pos === "share") renderShare();
-    else renderStep(STEPS[state.pos] || STEPS[C.config.firstStep]);
+    else {
+      var st = STEPS[state.pos] || STEPS[C.config.firstStep];
+      if (st.type === "cards") renderCards(st);
+      else if (st.type === "pick") renderPick(st);
+      else renderStep(st);
+    }
   }
   render();
 })();

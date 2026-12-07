@@ -149,3 +149,42 @@ details.exps summary { cursor: pointer; color: var(--sub); font-size: 14px; }
 .sheet-panel .btn { margin-top: 8px; }
 .credit { font-size: 12px; color: var(--sub); margin-top: 16px; }
 .foot-credit { font-size: 11px; color: var(--sub); text-align: center; margin: 18px 0 4px; }
+
+/* 理想カード（中核アクション） */
+.progress-row { display: flex; align-items: center; gap: 10px; margin: 8px 0 12px; font-size: 13px; color: var(--sub); }
+.progress { flex: 1; height: 10px; background: var(--card); border-radius: 999px; overflow: hidden; }
+.progress-fill { height: 100%; background: var(--accent); border-radius: 999px; transition: width .25s; }
+.near-count { color: var(--accent); font-weight: 700; white-space: nowrap; }
+.card-stage { position: relative; padding: 4px 0 10px; overflow-x: clip; }
+.idea-card {
+  position: relative; min-height: 220px; display: flex; align-items: center; justify-content: center;
+  background: #fff; border: 3px solid var(--accent); border-radius: 24px;
+  box-shadow: 0 6px 0 var(--card), 0 10px 0 #D3DDEE;
+  padding: 28px 22px; text-align: center; touch-action: pan-y; user-select: none; -webkit-user-select: none;
+  transition: transform .22s ease, opacity .22s ease; cursor: grab;
+}
+.idea-card.dragging { transition: none; cursor: grabbing; }
+.idea-text { font-size: 28px; font-weight: 700; line-height: 1.45; color: var(--text); text-wrap: balance; word-break: auto-phrase; }
+.stamp {
+  position: absolute; top: 14px; font-size: 15px; font-weight: 700; padding: 2px 12px; border-radius: 8px;
+  border: 2px solid; opacity: 0; transition: opacity .1s;
+}
+.stamp-near { left: 14px; color: var(--accent); border-color: var(--accent); }
+.stamp-far { right: 14px; color: var(--sub); border-color: var(--sub); }
+.idea-card.lean-near .stamp-near, .idea-card.fly-right .stamp-near { opacity: 1; }
+.idea-card.lean-far .stamp-far, .idea-card.fly-left .stamp-far { opacity: 1; }
+.idea-card.fly-right { transform: translateX(120%) rotate(14deg) !important; opacity: 0; }
+.idea-card.fly-left { transform: translateX(-120%) rotate(-14deg) !important; opacity: 0; }
+.swipe-hint { text-align: center; font-size: 12px; color: var(--sub); margin: 12px 0 0; }
+.btn-choice { min-height: 64px; font-size: 20px; }
+
+/* 一番近い1枚を選ぶ */
+.pick-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.pick {
+  width: 100%; min-height: 64px; text-align: left; padding: 12px 16px;
+  background: #fff; border: 2px solid var(--accent); border-radius: 16px;
+  font-size: 19px; font-weight: 700; color: var(--text); cursor: pointer;
+  box-shadow: 0 4px 0 var(--card);
+}
+.pick.on { background: var(--accent); color: #fff; }
+.pick:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--card); }

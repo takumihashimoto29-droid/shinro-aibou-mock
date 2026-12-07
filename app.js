@@ -3,6 +3,7 @@
   "use strict";
   var C = window.AIBOU_CONTENT;
   var H = C.habit;
+  var Q = C.quick, W0 = C.welcome, R = C.reset;
   var STORE_KEY = "aibou.v1";
   var STEPS = {};
   var CARDS = {};
@@ -53,6 +54,9 @@
       past: {},        // 書き直す前の答え（key → [{text, date}]）
       walked: [],      // 歩んだ一歩（{text, date}）
       walkLast: null,  // 前回の「次の一歩やった？」（{text, date, result}）
+      name: "",        // 呼び名（この端末の中だけ）
+      started: false,  // 最初の画面で「はじめる」を押した
+      quickOpen: false, // はじめての短い流れでロードマップに来て、まだ続き（経験）に入っていない
     };
   }
   function ansOf(s, key) {
@@ -71,7 +75,7 @@
       var raw = localStorage.getItem(STORE_KEY);
       if (raw) {
         var s = Object.assign(blank(), JSON.parse(raw));
-        var reopen = s.lastOpen !== TODAY && hasProgress(s);
+        var reopen = s.lastOpen !== TODAY && hasProgress(s) && s.started;
         s.lastOpen = TODAY;
         if (reopen && C.config.onReopen === "daily") startDaily(s);
         else if (reopen && C.config.onReopen === "first") { s.pos = C.config.firstStep; s.history = []; s.edit = null; }
@@ -86,6 +90,7 @@
   function chooseDaily(s) {
     if (!s.finished) {
       if (STEPS[s.pos]) return s.pos;
+      if (s.quickOpen) return Q.resumeAt;
       if (s.daily && STEPS[s.daily.after]) return s.daily.after;
       return C.config.firstStep;
     }
@@ -142,10 +147,20 @@
     return key;
   }
   function img(pose) { return el("img", { src: "assets/hassy/" + (C.poses[pose] || C.poses.think), alt: "ハッシー" }); }
+  // ハッシーの呼びかけ：{name} を入れた名前にする（名前がないときは「{name}、」ごと消す・「{name}の」は「あなたの」）
+  function nm(text) {
+    if (typeof text !== "string") return text;
+    var n = state.name;
+    return text.replace(/、?\{name\}(、|の)?/g, function (m, after) {
+      if (n) return m.replace("{name}", n);
+      if (after === "の") return "あなたの";
+      return m.charAt(0) === "、" && after ? "、" : "";
+    });
+  }
   function buddy(pose, lines) {
     return el("div", { class: "buddy" }, [
       el("div", { class: "buddy-img" }, [img(pose)]),
-      el("div", { class: "bubble" }, [el("span", { class: "buddy-name", text: "ハッシー" })].concat(lines)),
+      el("div", { class: "bubble" }, [el("span", { class: "buddy-name", text: "ハッシー" })].concat(lines.map(nm))),
     ]);
   }
   // ハッシー：節目があれば大きく喜ぶ。答えた直後なら、ごほうびのひとことと絵に変わる
@@ -156,7 +171,7 @@
       return el("div", { class: "milestone" }, [
         el("div", { class: "confetti", "aria-hidden": "true" }, [el("i"), el("i"), el("i"), el("i"), el("i"), el("i")]),
         el("div", { class: "ms-img" }, [img(m.pose)]),
-        el("div", { class: "ms-body" }, [el("div", { class: "ms-title", text: m.title }), el("div", { class: "ms-text", text: m.text })]),
+        el("div", { class: "ms-body" }, [el("div", { class: "ms-title", text: nm(m.title) }), el("div", { class: "ms-text", text: nm(m.text) })]),
       ]);
     }
     if (state.reward) {
@@ -177,7 +192,8 @@
     if (!opts.noHistory) state.history.push({ pos: state.pos, edit: state.edit });
     if (state.history.length > 60) state.history.shift();
     state.pos = pos;
-    if (pos === "roadmap") { state.finished = true; checkMilestones(); }
+    if (STEPS[pos]) state.quickOpen = false;
+    if (pos === "roadmap") { if (!state.quickOpen) state.finished = true; checkMilestones(); }
     if (STEPS[pos] && STEPS[pos].type === "cards") state.cardRun = newRun([]);
     save(); render();
     window.scrollTo(0, 0);
@@ -435,8 +451,8 @@
       label = function () { return ta.value.trim() ? C.buttons.next : C.buttons.skipEmpty; };
       nextBtn = btn(label(), "btn-primary", function () {
         markSafetySeen();
-        if (ans(step.key)) { answered(step.key); go(step.next); }
-        else go(step.skipNext);
+        if (ans(step.key)) { answered(step.key); go(quickTo(step, step.next)); }
+        else go(quickTo(step, step.skipNext));
       });
       row.appendChild(nextBtn);
       $actions.appendChild(row);
@@ -445,7 +461,7 @@
         markSafetySeen();
         state.marks[step.key] = true;
         answered(step.key, "unsaid");
-        go(step.skipNext);
+        go(quickTo(step, step.skipNext));
       }));
     }
     ta.addEventListener("input", function () {
@@ -453,6 +469,14 @@
       if (nextBtn && label) nextBtn.textContent = label();
     });
   }
+  // はじめての短い流れ：「なんで？」まで来たら、ロードマップに1つ載せて見せる（続きはあとで）
+  function quickTo(step, to) {
+    if (state.ms.first || step.id !== Q.atStep) return to;
+    state.ms.first = true; state.quickOpen = true;
+    state.milestone = "first";
+    return "roadmap";
+  }
+  function isQuick() { return !state.ms.first && !state.finished; }
   function safetyNote() {
     if (state.seenSafety) return;
     $screen.appendChild(el("p", { class: "note-safe" }, [
@@ -523,6 +547,7 @@
     if (run.queue.length) return cardObj(run.queue.shift());
     return drawBase(run) || drawMix(run) || { id: "own", kind: "own", tag: "own" };
   }
+  function roundSize() { return isQuick() ? Q.roundSize : D.roundSize; }
   function snapshot(run) { var c = JSON.parse(JSON.stringify(run)); c.snaps = []; return c; }
 
   function renderCards(step) {
@@ -539,9 +564,9 @@
     $screen.appendChild(el("h1", { class: "question", text: step.q }));
     if (step.sub) $screen.appendChild(el("p", { class: "sub", text: step.sub }));
 
-    var left = D.roundSize - run.roundN;
+    var left = roundSize() - run.roundN;
     var bar = el("div", { class: "progress" }, [el("div", { class: "progress-fill" })]);
-    bar.firstChild.style.width = Math.round(run.roundN / D.roundSize * 100) + "%";
+    bar.firstChild.style.width = Math.round(run.roundN / roundSize() * 100) + "%";
     $screen.appendChild(el("div", { class: "progress-row" }, [bar,
       el("span", { class: "progress-num", text: U.progress.replace("{n}", left) }),
       el("span", { class: "near-count", text: U.near + " " + run.near.length })]));
@@ -608,8 +633,10 @@
 
     var sub = el("div", { class: "row" });
     if (run.snaps.length) sub.appendChild(btn(U.undo, "btn-ghost btn-mini", function () { undoCard(); save(); render(); }));
-    var enough = daily ? H.cardsEnoughNear : U.enoughNear;
-    if (run.near.length >= enough) sub.appendChild(btn(U.finishEarly + "（" + run.near.length + "）", "btn-ghost btn-mini", function () { finishCards(step); }));
+    var quick = isQuick() && !daily;
+    var enough = daily ? H.cardsEnoughNear : quick ? Q.enoughNear : U.enoughNear;
+    if (run.near.length >= enough) sub.appendChild(btn((quick ? Q.finishEarly : U.finishEarly) + "（" + run.near.length + "）",
+      quick ? "btn-secondary btn-mini btn-quick" : "btn-ghost btn-mini", function () { finishCards(step); }));
     sub.appendChild(btn(U.stop, "btn-ghost btn-mini", function () { stopCards(); }));
     $actions.appendChild(sub);
 
@@ -640,7 +667,7 @@
         run.n++; run.roundN++; run.cur = null;
         run.snaps.push(snap); if (run.snaps.length > 10) run.snaps.shift();
         state.answers.ideal_cards = run.near.slice();
-        if (run.roundN >= D.roundSize) { run.brk = true; run.rounds++; run.roundN = 0; }
+        if (run.roundN >= roundSize()) { run.brk = true; run.rounds++; run.roundN = 0; }
         save(); render(); window.scrollTo(0, 0);
       }, 220);
     }
@@ -831,6 +858,44 @@
     if (state.days.total) $screen.appendChild(streakCard(false));
     $screen.appendChild(growthCard());
     $actions.appendChild(btn(H.toRoadmap, "btn-ghost", function () { go("roadmap"); }));
+    $screen.appendChild(resetLink());
+  }
+
+  // ---------- 最初の画面：名前を入れて、はじめる ----------
+  function renderWelcome() {
+    $stage.textContent = "";
+    $screen.appendChild(buddy(W0.pose, [W0.line]));
+    $screen.appendChild(el("h1", { class: "question", text: W0.q }));
+    $screen.appendChild(el("p", { class: "sub", text: W0.sub }));
+    var inp = el("input", { class: "name-input", type: "text", id: "nameInput", "aria-label": "名前（ニックネーム）",
+      placeholder: W0.placeholder, maxlength: String(W0.maxLength), autocomplete: "off", enterkeyhint: "go" });
+    inp.value = state.name || "";
+    var form = el("form", { class: "welcome-form", onsubmit: function (e) { e.preventDefault(); start(); } }, [inp]);
+    $screen.appendChild(form);
+    $screen.appendChild(el("p", { class: "privacy", text: W0.privacy }));
+    function start() {
+      state.name = inp.value.trim().slice(0, W0.maxLength);
+      state.started = true;
+      if (!STEPS[state.pos] && !hasProgress(state)) state.pos = C.config.firstStep;
+      state.history = [];
+      save(); inp.blur(); render(); window.scrollTo(0, 0);
+    }
+    $actions.appendChild(btn(W0.start, "btn-primary", start));
+  }
+
+  // ---------- はじめからやり直す（同じ端末で次の人が使うとき）。目立たない所に置き、2回押すと消える ----------
+  function resetAll() {
+    try { localStorage.removeItem(STORE_KEY); } catch (e) {}
+    origin = null;
+    state = blank(); save(); $sheet.hidden = true; render(); window.scrollTo(0, 0);
+  }
+  function resetLink() {
+    var b = el("button", { class: "reset-link", type: "button", text: R.link });
+    b.addEventListener("click", function () {
+      if (!b.classList.contains("armed")) { b.classList.add("armed"); b.textContent = R.confirm; return; }
+      resetAll();
+    });
+    return el("div", { class: "reset-wrap" }, [b]);
   }
 
   // ---------- ロードマップ ----------
@@ -856,6 +921,7 @@
   function renderRoadmap() {
     $stage.textContent = "ロードマップ";
     var line = state.rewritten ? C.roadmap.lineAfterRewrite : C.roadmap.line;
+    if (state.quickOpen) line = Q.roadmapLine;
     $screen.appendChild(hassy(C.roadmap.pose, line));
     $screen.appendChild(el("h1", { class: "rm-title", text: C.roadmap.title }));
     var row = el("div", { class: "rm-meta" }, [state.days.streak ? el("span", { class: "streak-chip", text: "連続 " + state.days.streak + "日" }) : null]);
@@ -874,10 +940,12 @@
         exps.map(function (it) { return item(it, { editable: true }); }))));
     }
     $screen.appendChild(el("p", { class: "foot-credit", text: C.credit }));
+    $screen.appendChild(resetLink());
 
-    // 次にやることは1つだけ：印があれば書き直し、なければ人に見せる。＋「今日はここまで」
+    // 次にやることは1つだけ：はじめての流れなら続き、印があれば書き直し、なければ人に見せる。＋「今日はここまで」
     var q = markQueue();
-    if (q.length) $actions.appendChild(btn(C.buttons.rewriteMarked + "（" + q.length + "）", "btn-primary", function () { state.rewritten = false; startEdit(q[0], q); }));
+    if (state.quickOpen) $actions.appendChild(btn(Q.continueButton, "btn-primary", function () { go(Q.resumeAt); }));
+    else if (q.length) $actions.appendChild(btn(C.buttons.rewriteMarked + "（" + q.length + "）", "btn-primary", function () { state.rewritten = false; startEdit(q[0], q); }));
     else $actions.appendChild(btn(C.buttons.share, "btn-primary", function () { state.rewritten = false; go("share"); }));
     $actions.appendChild(btn(H.stop, "btn-ghost", function () { state.rewritten = false; go("rest"); }));
   }
@@ -931,12 +999,12 @@
     $sheetBody.appendChild(btn(C.buttons.toRoadmap, "btn-secondary btn-small", function () { closeSheet(); state.edit = null; go("roadmap"); }));
     $sheetBody.appendChild(btn(C.buttons.share, "btn-secondary btn-small", function () { closeSheet(); state.edit = null; go("share"); }));
     $sheetBody.appendChild(btn("最初の問いへ", "btn-secondary btn-small", function () { closeSheet(); state.edit = null; go(C.config.firstStep); }));
-    var del = btn("書いたことを全部消す", "btn-danger btn-small", function () {
-      if (!del.classList.contains("armed")) { del.classList.add("armed"); del.textContent = "本当に消す（もう一度押す）"; return; }
-      try { localStorage.removeItem(STORE_KEY); } catch (e) {}
-      state = blank(); save(); closeSheet(); window.scrollTo(0, 0);
+    var del = btn(R.link, "btn-danger btn-small", function () {
+      if (!del.classList.contains("armed")) { del.classList.add("armed"); del.textContent = R.confirm; return; }
+      resetAll();
     });
     $sheetBody.appendChild(del);
+    $sheetBody.appendChild(el("p", { class: "sub", text: R.note }));
     $sheetBody.appendChild(el("p", { class: "credit", text: C.credit }));
     $sheet.hidden = false;
   }
@@ -949,7 +1017,8 @@
   function render() {
     $screen.innerHTML = ""; $actions.innerHTML = "";
     document.getElementById("brand").textContent = C.appName;
-    if (state.pos === "roadmap") renderRoadmap();
+    if (!state.started) renderWelcome();
+    else if (state.pos === "roadmap") renderRoadmap();
     else if (state.pos === "share") renderShare();
     else if (state.pos === "done") renderDone();
     else if (state.pos === "rest") renderRest();

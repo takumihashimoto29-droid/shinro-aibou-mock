@@ -265,3 +265,20 @@ details.exps summary { cursor: pointer; color: var(--sub); font-size: 14px; }
 .hist-arrow { color: var(--accent); line-height: 1.2; }
 .trail .trail-item { background: #FFF8EA; border-radius: 12px; padding: 8px 12px; margin: 6px 0; font-size: 15px; }
 .trail-date { display: inline-block; font-size: 12px; color: #8A5300; margin-right: 8px; font-weight: 700; }
+
+/* 最初の画面（名前）・はじめからやり直す */
+.welcome-form { margin: 8px 0 0; }
+.name-input {
+  width: 100%; min-height: 56px; border: 2px solid var(--line); border-radius: var(--radius);
+  padding: 10px 14px; font: inherit; font-size: 20px; color: var(--text); background: #fff;
+  -webkit-appearance: none; appearance: none;
+}
+.name-input:focus { outline: none; border-color: var(--accent); }
+.privacy { font-size: 13px; color: var(--sub); margin: 10px 0 0; }
+.btn-quick { font-weight: 700; }
+.reset-wrap { text-align: center; margin: 28px 0 8px; }
+.reset-link {
+  background: none; border: 0; padding: 8px; min-height: 40px; cursor: pointer;
+  font-size: 12px; color: var(--sub); text-decoration: underline; opacity: .8;
+}
+.reset-link.armed { color: #B42318; opacity: 1; font-weight: 700; }

@@ -35,6 +35,39 @@ window.AIBOU_CONTENT = {
     onReopen: "daily",
   },
 
+  // 最初の画面：名前（ニックネーム）を入れて、はじめる。名前はこの端末の中（localStorage）だけに残る
+  // ハッシーのひとことの中の {name} が、入れた名前に変わる（名前がないときは「{name}、」ごと消える）
+  welcome: {
+    pose: "fullbody",
+    line: "はじめまして、ハッシーです。10年後のこと、いっしょに考えよう。",
+    q: "なんて呼べばいい？",
+    sub: "ニックネームでOK。",
+    placeholder: "例：たくみ",
+    maxLength: 12,
+    start: "はじめる",
+    privacy: "入力は この端末の中だけに残ります",
+  },
+
+  // はじめて使う人の短い流れ（発表の場で数分で終わるように）：
+  //   理想カードを選ぶ（区切りを短く・1枚「近い」で選べる）→ なんで？に一言 → ロードマップに1つ載る
+  //   そのあとは「続きを書く」で、いつもの流れ（経験から）に戻れる
+  quick: {
+    roundSize: 5,      // はじめてのときの区切り（ふだんは cards.js の roundSize）
+    enoughNear: 1,     // 「近い」がこの枚数以上で「これで選ぶ」を出す
+    finishEarly: "これで選ぶ",
+    atStep: "why",     // この問いに答えたら（「うまく言えない」でも）ロードマップへ
+    resumeAt: "exp1",  // 続きはここから
+    roadmapLine: "{name}、ロードマップに最初の1つが載ったよ。続きは、いつでも1問ずつ。",
+    continueButton: "続きを書く（経験から）",
+  },
+
+  // 同じ端末で次の人が使うとき（目立たない所に置く。2回押すと消える）
+  reset: {
+    link: "はじめからやり直す",
+    confirm: "本当に全部消す（もう一度押す）",
+    note: "名前と書いたことを、この端末から全部消して最初の画面にもどります。",
+  },
+
   // 段階の名前。label は短い呼び名、value は昇華した部分の呼び名（マジ価値指針の言葉）
   sections: {
     ideal: { label: "理想", value: "理想ドリブン" },
@@ -91,14 +124,14 @@ window.AIBOU_CONTENT = {
       id: "cards", type: "cards", section: "ideal", key: "ideal_cards",
       q: "10年後のあなたに、近い？",
       sub: "直感でOK。親指で選んでいこう。",
-      pose: "think", line: "考えすぎなくていいよ。近い？ ちがう？",
+      pose: "think", line: "{name}、考えすぎなくていいよ。近い？ ちがう？",
       next: "pick", skipNext: "exp1",
     },
     {
       id: "pick", type: "pick", section: "ideal", key: "ideal_best",
       q: "「近い」にした中で、いちばん近いのは？",
       sub: "タップで1枚選んでね。",
-      pose: "point", line: "いいね。その中から1枚だけ。",
+      pose: "point", line: "いいね、{name}。その中から1枚だけ。",
       next: "why", skipNext: "why",
     },
     {
@@ -107,7 +140,7 @@ window.AIBOU_CONTENT = {
       qWithBest: "「{best}」。なんで？",
       sub: "一言でいいよ。言葉にならなければ「うまく言えない」でOK。",
       placeholder: "例：家族に楽をさせたいから",
-      pose: "think", line: "ひとつだけ聞かせて。",
+      pose: "think", line: "{name}、ひとつだけ聞かせて。",
       next: "exp1", skipNext: "exp1",
     },
 
@@ -235,7 +268,7 @@ window.AIBOU_CONTENT = {
   roadmap: {
     title: "あなたのロードマップ",
     pose: "guts",
-    line: "できたね！ 1回で完成させなくていい。何度でも書き直そう。",
+    line: "{name}、できたね！ 1回で完成させなくていい。何度でも書き直そう。",
     lineAfterRewrite: "書き直せたね。また誰かに話してみよう。",
     blocks: [
       { title: "理想", items: [
@@ -295,7 +328,7 @@ window.AIBOU_CONTENT = {
     todayLabel: "今日の1問",
     // 今日の1問の選び方：印のある所 → まだ空いている所 → 前に書いた所を順番に（ロードマップがそろうまでは「続きの問い」）
     dailyLines: {
-      flow: "おかえり！ 今日は続きから1問だけ。",
+      flow: "おかえり、{name}！ 今日は続きから1問だけ。",
       marked: "前に「うまく言えない」だった所。4つの視点をヒントに、1行だけ。",
       empty: "まだ空いている所だよ。1行でOK。",
       again: "前に書いた所。読み返して、足したいことはある？",
@@ -316,7 +349,7 @@ window.AIBOU_CONTENT = {
     totalLabel: "これまで {total}日",
 
     restTitle: "また明日ね",
-    restLine: "1日1歩で十分。明日開いたら、1問だけ出すね。",
+    restLine: "{name}、1日1歩で十分。明日開いたら、1問だけ出すね。",
     restPose: "phone",
 
     growthTitle: "ロードマップの育ち",
@@ -347,6 +380,7 @@ window.AIBOU_CONTENT = {
       roadmap: { title: "ロードマップがそろった！", text: "理想・軸・道すじ・次の一歩、ぜんぶに言葉が入ったよ。", pose: "guts" },
       rewrite: { title: "言えなかった所を、書き直せた！", text: "ジブンゴーストバスター成功。また誰かに話してみよう。", pose: "surprise" },
       firstWalk: { title: "最初の一歩を歩いた！", text: "決めたことを、ほんとうにやったね。足あとに残しておくよ。", pose: "guts" },
+      first: { title: "ロードマップに1つ載った！", text: "{name}の理想が、ロードマップの最初の1つになったよ。", pose: "guts" },
       walk3: { title: "歩んだ一歩が3つたまった！", text: "足あとが増えてきたね。ロードマップの木にも入っているよ。", pose: "guts" },
     },
 

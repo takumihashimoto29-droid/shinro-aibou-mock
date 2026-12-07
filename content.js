@@ -1,0 +1,279 @@
+/*
+ * content.js — 問いの文言・順番・分岐・ハッシーのひとことを、すべてここにまとめる。
+ * 画面のしくみ（app.js）は触らずに、このファイルだけ差し替えれば中身が変わる。
+ *
+ * まだ決まっていないこと（共通仕様 20261207 より）は「【仮】」と書いた所に仮置きしている。
+ *   - 中核となるアクション（開いて最初にやる1つの行動）→ config.firstStep / config.onReopen
+ *   - 「誰かに話す」段階で聞き手に何を渡すか        → share
+ *   - 一番の狙いにするギャップ                        → 今は特定のギャップに寄せていない
+ *
+ * step の項目
+ *   id        : 問いの名前（next / skipNext / roadmap から指す）
+ *   section   : 上に出す段階の名前（sections のキー）
+ *   key       : 答えをためる場所。同じ key を持つ問いは同じ答えを書き直す
+ *   q         : 問い（1画面に1つ）。qIfEmpty があると、key の答えが空のときはそちらを出す
+ *   sub       : 問いの下に添える補足（なくてよい）
+ *   refs      : 上に参考として見せる、これまでの答え（key の配列）
+ *   pose/line : ハッシーの絵（poses の名前）とひとこと
+ *   next      : 1行でも書いて「次へ」を押したときの行き先（"roadmap" でまとめ画面）
+ *   skipNext  : 空欄のまま、または「わからない・書けない」を押したときの行き先
+ *               （行き止まりを作らない。選ばせずにそのまま進む）
+ */
+window.AIBOU_CONTENT = {
+  appName: "進路の相棒",
+
+  config: {
+    // 【仮】中核アクション：開いて最初に出す問い。今は「理想の問い」
+    firstStep: "ideal1",
+    // 【仮】2回目以降に開いたとき："resume"（続きの問いから）/ "first"（いつも firstStep から）
+    onReopen: "resume",
+  },
+
+  // 段階の名前。label は短い呼び名、value は昇華した部分の呼び名（マジ価値指針の言葉）
+  sections: {
+    ideal: { label: "理想", value: "理想ドリブン" },
+    exp: { label: "経験", value: "アウトプット→思考" },
+    axis: { label: "自分の軸", value: "アウトプット→思考" },
+    path: { label: "道すじ", value: "Hack Everything" },
+    compare: { label: "比べる", value: "理想ドリブン" },
+    next: { label: "次の一歩", value: "アウトプット→思考" },
+  },
+
+  // ハッシーの絵（pose の名前 → assets/hassy のファイル）。新しく生成せず、この中だけを使う
+  poses: {
+    think: "hassy_pose_think.jpg",
+    idea: "hassy_pose_idea.jpg",
+    point: "hassy_pose_point.jpg",
+    surprise: "hassy_pose_surprise.jpg",
+    guts: "hassy_pose_guts.jpg",
+    phone: "hassy_pose_phone.jpg",
+    torso: "hassy_torso.jpg",
+    fullbody: "hassy_fullbody_crop.jpg",
+  },
+
+  steps: [
+    // ---- G 理想 ----
+    {
+      id: "ideal1", section: "ideal", key: "ideal",
+      q: "何の制限もないとしたら、10年後、どこで、だれと、何をしていたい？",
+      sub: "1行でも、単語ひとつでも大丈夫。",
+      placeholder: "例：海の近くで、仲間と、何かをつくっている",
+      pose: "think", line: "正解はないよ。思いついたまま書いてみよう。",
+      next: "ideal2", skipNext: "exp1",
+    },
+    {
+      id: "ideal2", section: "ideal", key: "ideal_why",
+      q: "それはなぜ？",
+      refs: ["ideal"],
+      pose: "idea", line: "「なんで？」をひとつだけ。",
+      next: "exp1", skipNext: "exp1",
+    },
+
+    // ---- R 経験 ----
+    {
+      id: "exp1", section: "exp", key: "exp_absorbed",
+      q: "時間を忘れるくらい夢中になったことは？",
+      sub: "小さなことでいいよ。授業・部活・趣味・家のこと、なんでも。",
+      pose: "torso", line: "理想が出てこなくても大丈夫。経験から考えよう。",
+      lineIfSkipped: { from: "ideal", text: "理想はあとで戻ってこよう。まずは経験から。" },
+      next: "exp2", skipNext: "exp2",
+    },
+    {
+      id: "exp2", section: "exp", key: "exp_praised",
+      q: "人にほめられたこと・感謝されたことは？",
+      pose: "point", line: "言われてうれしかった一言、ある？",
+      next: "exp3", skipNext: "exp3",
+    },
+    {
+      id: "exp3", section: "exp", key: "exp_learned",
+      q: "そこから学んだことは？",
+      refs: ["exp_absorbed", "exp_praised"],
+      pose: "idea", line: "書いたものを読み返してみよう。",
+      next: "exp4", skipNext: "exp4",
+    },
+    {
+      id: "exp4", section: "exp", key: "exp_fail",
+      q: "うまくいかなかった経験を思い出すと、そのとき何に気づいた？",
+      sub: "思い出したくないことは書かなくてよいよ。",
+      pose: "think", line: "思いつかなければ、そのまま次へ。",
+      next: "exp5", skipNext: "exp4b",
+    },
+    {
+      id: "exp5", section: "exp", key: "exp_change",
+      q: "その後、どう変わった？",
+      refs: ["exp_fail"],
+      pose: "idea", line: "変わったこと、小さくてもいいよ。",
+      next: "axis1", skipNext: "axis1",
+    },
+    {
+      id: "exp4b", section: "exp", key: "exp_redo",
+      q: "もう一度その場面に戻れるなら、どうする？",
+      sub: "うまくいかなかった場面でなくても、心に残っている場面でOK。",
+      pose: "think", line: "別の角度から聞いてみるね。",
+      next: "axis1", skipNext: "axis1",
+    },
+
+    // ---- R 軸 ----
+    {
+      id: "axis1", section: "axis", key: "axis_words",
+      q: "書いた経験に、何度も出てくる言葉や考え方は？",
+      refs: ["exp_absorbed", "exp_praised", "exp_learned", "exp_fail", "exp_change", "exp_redo"],
+      pose: "point", line: "ここまで書いたことを見返してみよう。",
+      next: "axis2", skipNext: "axis2",
+    },
+    {
+      id: "axis2", section: "axis", key: "axis",
+      q: "「〜を大切にしている」「〜なときに力を発揮できる」の形で言うと？",
+      refs: ["axis_words"],
+      placeholder: "例：人の役に立てたと感じるときに、力を発揮できる",
+      pose: "idea", line: "これが「自分の軸」。仮でいいよ。",
+      next: "ideal3", skipNext: "ideal3",
+    },
+
+    // ---- 軸が見えたら理想に戻る ----
+    {
+      id: "ideal3", section: "ideal", key: "ideal",
+      q: "あなたの軸を見て、理想に書き足したい・書き直したいところはある？",
+      qIfEmpty: "軸が見えてきたね。あらためて、何の制限もないとしたら、10年後、どこで、だれと、何をしていたい？",
+      refs: ["axis"],
+      prefill: true,
+      pose: "point", line: "理想に戻ってきたよ。",
+      next: "path1", skipNext: "path1",
+    },
+
+    // ---- O 道すじ ----
+    {
+      id: "path1", section: "path", key: "path_other",
+      q: "理想に近づく道は、ほかにもある？",
+      sub: "大学・専門学校・就職だけじゃなく、枠を超えて広げてみよう。",
+      refs: ["ideal"],
+      pose: "surprise", line: "「ほかには？」を考えると、道が増えるよ。",
+      next: "path2", skipNext: "path2",
+    },
+    {
+      id: "path2", section: "path", key: "path_now",
+      q: "今の部活やコースを、どう使える？",
+      pose: "point", line: "今いる場所も、道すじの一部。",
+      next: "compare", skipNext: "compare",
+    },
+
+    // ---- O 軸で比べる ----
+    {
+      id: "compare", section: "compare", key: "compare",
+      q: "どの道があなたの軸にいちばん合う？ それはなぜ？",
+      refs: ["axis", "path_other", "path_now"],
+      pose: "think", line: "軸をものさしにして比べてみよう。",
+      next: "next1", skipNext: "next1",
+    },
+
+    // ---- W 次の一歩 ----
+    {
+      id: "next1", section: "next", key: "next_gain",
+      q: "次の進路で得たいことは？",
+      pose: "idea", line: "もうすぐロードマップができるよ。",
+      next: "next2", skipNext: "next2",
+    },
+    {
+      id: "next2", section: "next", key: "next_years",
+      q: "そのために、これから数年で何をする？",
+      refs: ["next_gain"],
+      pose: "point", line: "ざっくりで大丈夫。",
+      next: "next3", skipNext: "next3",
+    },
+    {
+      id: "next3", section: "next", key: "next_step",
+      q: "明日できる一歩は？",
+      placeholder: "例：気になる学校のサイトを1つ見る",
+      pose: "point", line: "小さければ小さいほどいい。",
+      next: "roadmap", skipNext: "roadmap",
+    },
+  ],
+
+  // ロードマップ画面のまとめ方。step は「書き直す」で開く問い
+  roadmap: {
+    title: "あなたのロードマップ",
+    pose: "guts",
+    line: "できたね！ 1回で完成させなくていい。何度でも書き直そう。",
+    lineAfterRewrite: "書き直せたね。また誰かに話してみよう。",
+    blocks: [
+      { title: "理想", items: [
+        { key: "ideal", label: "10年後の理想", step: "ideal3" },
+        { key: "ideal_why", label: "それはなぜ", step: "ideal2" },
+      ]},
+      { title: "自分の軸", items: [
+        { key: "axis", label: "自分の軸", step: "axis2" },
+        { key: "axis_words", label: "何度も出てくる言葉", step: "axis1" },
+      ]},
+      { title: "道すじ", items: [
+        { key: "path_other", label: "ほかの道", step: "path1" },
+        { key: "path_now", label: "今の部活・コースの使い方", step: "path2" },
+        { key: "compare", label: "軸にいちばん合う道", step: "compare" },
+      ]},
+      { title: "次の一歩", items: [
+        { key: "next_gain", label: "次の進路で得たいこと", step: "next1" },
+        { key: "next_years", label: "これから数年でやること", step: "next2" },
+        { key: "next_step", label: "明日できる一歩", step: "next3" },
+      ]},
+    ],
+    // たまった経験（折りたたみで見せる）
+    experiences: [
+      { key: "exp_absorbed", label: "夢中になったこと", step: "exp1" },
+      { key: "exp_praised", label: "ほめられた・感謝されたこと", step: "exp2" },
+      { key: "exp_learned", label: "そこから学んだこと", step: "exp3" },
+      { key: "exp_fail", label: "うまくいかなかったときの気づき", step: "exp4" },
+      { key: "exp_change", label: "その後の変化", step: "exp5" },
+      { key: "exp_redo", label: "もう一度戻れるなら", step: "exp4b" },
+    ],
+    emptyText: "まだ空白。ここから書けるよ",
+  },
+
+  // 「人に見せる」（あえて、共有する → ジブンゴーストバスター）
+  // 【仮】聞き手に何を渡すか未定。今は「画面をそのまま見せて、下の3つを聞いてもらう」
+  share: {
+    title: "人に見せる",
+    value: "あえて、共有する",
+    lead: "見せてもいいと思える部分だけで大丈夫。画面を見せて、聞き手にこう聞いてもらおう。",
+    questions: [
+      "この“自分の軸”、わたしっぽいと思う？",
+      "わかりにくいところはある？",
+      "この将来像を読んで、どう感じた？",
+    ],
+    markLead: "話してみて、言えなかった所・伝わらなかった所・言葉が出てこなかった所に印をつけよう。",
+    markValue: "ジブンゴーストバスター",
+    markOn: "印あり",
+    markOff: "印をつける",
+    pose: "phone",
+    line: "話してみると、足りない所が見えてくるよ。",
+  },
+
+  // 書き直すときに出す、深掘りの4つの視点（足りない所を見つける物差し）
+  deepen: [
+    { name: "深さ", q: "なんで？" },
+    { name: "広さ", q: "ほかには？" },
+    { name: "構造", q: "どれが一番？ 何で比べる？" },
+    { name: "時間", q: "これまでとどうつながる？ これからは？" },
+  ],
+  rewriteLine: "印をつけた所だよ。4つの視点をヒントに書き直してみよう。",
+
+  // 安心のための決まり
+  normal: "将来に不安があるのは普通のこと。このアプリは進路を決めたり勧めたりしません。答えはあなたの中にあります。",
+  safety: [
+    "思い出したくないこと・書きたくないことは、書かなくてよい。",
+    "人に見せるのは、見せてもいいと思える部分だけでよい。",
+    "つらくなったら、担任の先生や保健室の先生など、話しやすい大人に相談しよう。",
+  ],
+  storageNote: "書いたことはこのスマホの中（ブラウザ）にだけ保存されます。どこにも送信しません。",
+
+  buttons: {
+    next: "次へ",
+    skip: "わからない・書けない",
+    save: "書き直した",
+    back: "もどる",
+    toRoadmap: "ロードマップを見る",
+    share: "人に見せる",
+    rewriteMarked: "印の所を書き直す",
+    backToRoadmap: "ロードマップにもどる",
+  },
+
+  credit: "イラスト：橋本拓海オリジナルキャラクター「ハッシー」",
+};

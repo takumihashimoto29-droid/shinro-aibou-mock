@@ -30,8 +30,9 @@ window.AIBOU_CONTENT = {
   config: {
     // 中核アクション：開いて最初に出すのは、理想カードを選ぶ画面
     firstStep: "cards",
-    // 【仮】2回目以降に開いたとき："resume"（続きの問いから）/ "first"（いつも firstStep から）
-    onReopen: "resume",
+    // 2回目以降に（別の日に）開いたとき：
+    //   "daily"＝「今日の1問」を1つだけ出す（アプリが選ぶ）/ "resume"＝続きから / "first"＝いつも firstStep から
+    onReopen: "daily",
   },
 
   // 段階の名前。label は短い呼び名、value は昇華した部分の呼び名（マジ価値指針の言葉）
@@ -291,6 +292,65 @@ window.AIBOU_CONTENT = {
     markOff: "印をつける",
     pose: "phone",
     line: "話してみると、足りない所が見えてくるよ。",
+  },
+
+  // 習慣を積み重ねるしくみ（怠惰な親指の人向け：簡単な操作で、ちょっとうれしい反応）
+  habit: {
+    todayLabel: "今日の1問",
+    // 今日の1問の選び方：印のある所 → まだ空いている所 → 前に書いた所を順番に（ロードマップがそろうまでは「続きの問い」）
+    dailyLines: {
+      flow: "おかえり！ 今日は続きから1問だけ。",
+      marked: "前に「うまく言えない」だった所。4つの視点をヒントに、1行だけ。",
+      empty: "まだ空いている所だよ。1行でOK。",
+      again: "前に書いた所。読み返して、足したいことはある？",
+    },
+    oneStep: "これで今日の1歩",
+    // 今日の1問で空欄のときの主ボタン（何も数えずに休む）
+    stop: "今日はここまで",
+    continueFlow: "続きの問いへ",
+    toRoadmap: "ロードマップを見る",
+    cardsEnoughNear: 1, // 今日の1問がカードのときは1枚「近い」にすれば終われる
+
+    doneTitle: "今日の1歩、できた！",
+    streakUnit: "日連続",
+    streakFirst: "1日め。明日も、ここから1問だけ。",
+    streakKeep: "その調子。明日も1問だけでいいよ。",
+    // 途切れても責めない
+    streakRestart: "おかえり！ また今日から1日め。これまでの{total}日は消えないよ。",
+    totalLabel: "これまで {total}日",
+
+    restTitle: "また明日ね",
+    restLine: "1日1歩で十分。明日開いたら、1問だけ出すね。",
+    restPose: "phone",
+
+    growthTitle: "ロードマップの育ち",
+    stages: [
+      { min: 0, name: "たね" },
+      { min: 0.2, name: "芽" },
+      { min: 0.45, name: "若木" },
+      { min: 0.7, name: "木" },
+      { min: 1, name: "実がなった" },
+    ],
+
+    // 答えるたびに変わる、ハッシーのひとことと絵（順番に回して、毎回同じにならないように）
+    rewards: [
+      { pose: "guts", text: "いいね！" },
+      { pose: "idea", text: "なるほど、そう来たか。" },
+      { pose: "point", text: "それ、大事なところだね。" },
+      { pose: "surprise", text: "おお、意外！" },
+      { pose: "torso", text: "書けたね。それで十分。" },
+      { pose: "think", text: "ふむふむ。読み返すと、また見えてくるよ。" },
+      { pose: "guts", text: "1歩前進！" },
+      { pose: "idea", text: "言葉にできたね。" },
+    ],
+    unsaidReward: { pose: "torso", text: "言えなかった所が見つかったのも1歩だよ。" },
+
+    // 節目（少し大きく喜ぶ）
+    milestones: {
+      axis: { title: "自分の軸が、初めて書けた！", text: "これがあなたのものさしになるよ。", pose: "guts" },
+      roadmap: { title: "ロードマップがそろった！", text: "理想・軸・道すじ・次の一歩、ぜんぶに言葉が入ったよ。", pose: "guts" },
+      rewrite: { title: "言えなかった所を、書き直せた！", text: "ジブンゴーストバスター成功。また誰かに話してみよう。", pose: "surprise" },
+    },
   },
 
   // 書き直すときに出す、深掘りの4つの視点（足りない所を見つける物差し）

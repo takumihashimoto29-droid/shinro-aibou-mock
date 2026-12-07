@@ -1,7 +1,8 @@
-/* app.js — 画面のしくみ。問いの中身は content.js にある。 */
+/* app.js — 画面のしくみ。問いの中身・文言は content.js にある。 */
 (function () {
   "use strict";
   var C = window.AIBOU_CONTENT;
+  var H = C.habit;
   var STORE_KEY = "aibou.v1";
   var STEPS = {};
   var CARDS = {};
@@ -15,26 +16,84 @@
   var $sheet = document.getElementById("sheet");
   var $sheetBody = document.getElementById("sheetBody");
 
+  // ---------- 日付（?date=YYYY-MM-DD で今日を変えられる：確かめる用） ----------
+  function todayStr() {
+    var m = /[?&]date=(\d{4}-\d{2}-\d{2})/.exec(location.search);
+    if (m) return m[1];
+    var d = new Date();
+    return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
+  }
+  function dayNum(str) { var p = str.split("-"); return Date.UTC(+p[0], +p[1] - 1, +p[2]) / 86400000; }
+  var TODAY = todayStr();
+
   // ---------- 保存 ----------
   function blank() {
-    return { answers: {}, marks: {}, cardRun: { i: 0, near: [] }, pos: C.config.firstStep, history: [], edit: null, seenSafety: false, finished: false, rewritten: false };
+    return {
+      answers: {}, marks: {}, cardRun: { i: 0, near: [] }, pos: C.config.firstStep, history: [], edit: null,
+      seenSafety: false, finished: false, rewritten: false,
+      lastOpen: TODAY, days: { last: null, streak: 0, total: 0 }, daily: null,
+      ms: {}, milestone: null, reward: null, rewardN: 0,
+    };
   }
+  function ansOf(s, key) {
+    var v = s.answers[key];
+    if (v == null) return "";
+    if (Array.isArray(v)) return v.map(function (id) { return CARDS[id] || id; }).join("／");
+    if (KEYTYPE[key] === "pick") return CARDS[v] || "";
+    return String(v).trim();
+  }
+  function hasProgress(s) { return Object.keys(s.answers).some(function (k) { return ansOf(s, k); }); }
+  function isPos(p) { return p === "roadmap" || p === "share" || p === "done" || p === "rest" || !!STEPS[p]; }
+
   function load() {
     try {
       var raw = localStorage.getItem(STORE_KEY);
       if (raw) {
         var s = Object.assign(blank(), JSON.parse(raw));
-        if (C.config.onReopen === "first") { s.pos = C.config.firstStep; s.history = []; s.edit = null; }
-        if (s.pos !== "roadmap" && s.pos !== "share" && !STEPS[s.pos]) s.pos = C.config.firstStep;
+        var reopen = s.lastOpen !== TODAY && hasProgress(s);
+        s.lastOpen = TODAY;
+        if (reopen && C.config.onReopen === "daily") startDaily(s);
+        else if (reopen && C.config.onReopen === "first") { s.pos = C.config.firstStep; s.history = []; s.edit = null; }
+        if (!isPos(s.pos)) s.pos = C.config.firstStep;
         return s;
       }
     } catch (e) { /* 読めないときは新しく始める */ }
     return blank();
   }
+
+  // ---------- 今日の1問：アプリが1つ選ぶ（選択肢は出さない） ----------
+  function chooseDaily(s) {
+    if (!s.finished) {
+      if (STEPS[s.pos]) return s.pos;
+      if (s.daily && STEPS[s.daily.after]) return s.daily.after;
+      return C.config.firstStep;
+    }
+    var items = [];
+    C.roadmap.blocks.forEach(function (b) { items = items.concat(b.items); });
+    var all = items.concat(C.roadmap.experiences);
+    var fix = function (it) { return (it.step === "pick" && !ansOf(s, "ideal_cards")) ? "cards" : it.step; };
+    var marked = all.filter(function (it) { return s.marks[it.key]; });
+    if (marked.length) return fix(marked[0]);
+    var empty = items.filter(function (it) { return !ansOf(s, it.key); });
+    if (empty.length) return fix(empty[0]);
+    var texts = items.filter(function (it) { return !STEPS[it.step].type; });
+    return texts[s.days.total % texts.length].step;
+  }
+  function startDaily(s) {
+    var step = chooseDaily(s);
+    s.daily = { date: TODAY, step: step, done: false, after: null };
+    s.pos = step; s.edit = null; s.history = [];
+    if (STEPS[step].type === "cards") s.cardRun = { i: 0, near: [] };
+  }
+  function dailyNow() {
+    return !!(state.daily && !state.daily.done && state.daily.date === TODAY && state.pos === state.daily.step && !state.edit);
+  }
+
   var state = load();
   function save() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* 保存できない環境でも動かす */ }
   }
+  save();
 
   // ---------- 小道具 ----------
   function el(tag, attrs, children) {
@@ -48,14 +107,7 @@
     (children || []).forEach(function (c) { if (c) n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
     return n;
   }
-  // 答えを文字にする（カードは id の配列・id で保存しているので、文言に直す）
-  function ans(key) {
-    var v = state.answers[key];
-    if (v == null) return "";
-    if (Array.isArray(v)) return v.map(function (id) { return CARDS[id] || id; }).join("／");
-    if (KEYTYPE[key] === "pick") return CARDS[v] || "";
-    return String(v).trim();
-  }
+  function ans(key) { return ansOf(state, key); }
   function labelOf(key) {
     var all = [];
     C.roadmap.blocks.forEach(function (b) { all = all.concat(b.items); });
@@ -63,11 +115,30 @@
     for (var i = 0; i < all.length; i++) if (all[i].key === key) return all[i].label;
     return key;
   }
-  function buddy(pose, line) {
+  function img(pose) { return el("img", { src: "assets/hassy/" + (C.poses[pose] || C.poses.think), alt: "ハッシー" }); }
+  function buddy(pose, lines) {
     return el("div", { class: "buddy" }, [
-      el("div", { class: "buddy-img" }, [el("img", { src: "assets/hassy/" + (C.poses[pose] || C.poses.think), alt: "ハッシー" })]),
-      el("div", { class: "bubble" }, [el("span", { class: "buddy-name", text: "ハッシー" }), line]),
+      el("div", { class: "buddy-img" }, [img(pose)]),
+      el("div", { class: "bubble" }, [el("span", { class: "buddy-name", text: "ハッシー" })].concat(lines)),
     ]);
+  }
+  // ハッシー：節目があれば大きく喜ぶ。答えた直後なら、ごほうびのひとことと絵に変わる
+  function hassy(pose, line) {
+    if (state.milestone) {
+      var m = H.milestones[state.milestone];
+      state.milestone = null; state.reward = null; save();
+      return el("div", { class: "milestone" }, [
+        el("div", { class: "confetti", "aria-hidden": "true" }, [el("i"), el("i"), el("i"), el("i"), el("i"), el("i")]),
+        el("div", { class: "ms-img" }, [img(m.pose)]),
+        el("div", { class: "ms-body" }, [el("div", { class: "ms-title", text: m.title }), el("div", { class: "ms-text", text: m.text })]),
+      ]);
+    }
+    if (state.reward) {
+      var r = state.reward;
+      state.reward = null; save();
+      return buddy(r.pose, [el("b", { class: "reward", text: r.text }), line ? el("br") : null, line || null]);
+    }
+    return buddy(pose, [line]);
   }
   function btn(text, cls, onclick, extra) {
     var a = { class: "btn " + cls, type: "button", onclick: onclick };
@@ -79,7 +150,7 @@
     if (!opts.noHistory) state.history.push({ pos: state.pos, edit: state.edit });
     if (state.history.length > 60) state.history.shift();
     state.pos = pos;
-    if (pos === "roadmap") state.finished = true;
+    if (pos === "roadmap") { state.finished = true; checkMilestones(); }
     if (STEPS[pos] && STEPS[pos].type === "cards") state.cardRun = { i: 0, near: [] };
     save(); render();
     window.scrollTo(0, 0);
@@ -89,21 +160,64 @@
     if (!h) return;
     state.pos = h.pos; state.edit = h.edit;
     var st = STEPS[state.pos];
-    if (st && st.type === "cards" && state.cardRun.i >= C.ideaCards.length) undoCard(true);
+    if (st && st.type === "cards" && state.cardRun.i >= C.ideaCards.length) undoCard();
     save(); render(); window.scrollTo(0, 0);
   }
 
+  // ---------- 1歩を数える・ごほうび・節目 ----------
+  function recordDay() {
+    var d = state.days;
+    if (d.last === TODAY) return;
+    var gap = d.last ? dayNum(TODAY) - dayNum(d.last) : 0;
+    d.streak = (d.last && gap === 1) ? d.streak + 1 : 1;
+    d.total += 1;
+    d.last = TODAY;
+  }
+  function roadmapComplete() {
+    return C.roadmap.blocks.every(function (b) { return b.items.some(function (it) { return ans(it.key); }); });
+  }
+  function checkMilestones() {
+    if (!state.ms.axis && ans("axis")) { state.ms.axis = true; state.milestone = state.milestone || "axis"; }
+    if (!state.ms.roadmap && state.finished && roadmapComplete()) { state.ms.roadmap = true; state.milestone = "roadmap"; }
+  }
+  // 答えたとき（1行・カード1枚・「うまく言えない」も1歩）
+  function answered(key, kind) {
+    recordDay();
+    if (kind === "unsaid") state.reward = H.unsaidReward;
+    else {
+      state.reward = H.rewards[state.rewardN % H.rewards.length];
+      state.rewardN++;
+      if (key && state.marks[key]) { delete state.marks[key]; state.milestone = "rewrite"; state.rewritten = true; }
+    }
+    checkMilestones();
+  }
+  // 今日の1問が終わった → 「できた」画面へ
+  function completeDaily(after) {
+    state.daily.done = true;
+    state.daily.after = after || null;
+    go("done", { noHistory: true });
+  }
+
   // ---------- 問いの画面 ----------
+  function dailyBanner() {
+    return el("div", { class: "daily-banner" }, [
+      el("span", { class: "daily-tag", text: H.todayLabel }),
+      state.days.streak ? el("span", { class: "streak-chip", text: "連続 " + state.days.streak + "日" }) : null,
+    ]);
+  }
   function renderStep(step) {
     var sec = C.sections[step.section];
     var editing = !!state.edit;
-    var rewritingMark = editing && state.edit.queue;
+    var daily = dailyNow();
+    var rewritingMark = (editing && state.edit.queue) || (daily && state.marks[step.key]);
     $stage.textContent = sec.label + "｜" + sec.value;
 
     var line = step.line;
     if (step.lineIfSkipped && !ans(step.lineIfSkipped.from)) line = step.lineIfSkipped.text;
-    if (rewritingMark) line = C.rewriteLine;
-    $screen.appendChild(buddy(rewritingMark ? "idea" : step.pose, line));
+    if (daily) line = !state.finished ? H.dailyLines.flow : state.marks[step.key] ? H.dailyLines.marked : ans(step.key) ? H.dailyLines.again : H.dailyLines.empty;
+    else if (rewritingMark) line = C.rewriteLine;
+    if (daily) $screen.appendChild(dailyBanner());
+    $screen.appendChild(hassy(rewritingMark ? "idea" : step.pose, line));
 
     $screen.appendChild(el("div", { class: "section-tag" }, [sec.label, el("span", { class: "value", text: sec.value })]));
     var q = (step.qIfEmpty && !ans(step.key)) ? step.qIfEmpty : step.q;
@@ -116,7 +230,6 @@
       $screen.appendChild(el("div", { class: "refs" }, [el("div", { class: "refs-title", text: "これまでに書いたこと" })].concat(
         refs.map(function (k) { return el("div", { class: "ref" }, [el("b", { text: labelOf(k) }), ans(k)]); }))));
     }
-
     if (rewritingMark) {
       $screen.appendChild(el("div", { class: "deepen" }, C.deepen.map(function (d) {
         return el("div", null, [el("b", { text: d.name }), d.q]);
@@ -128,17 +241,30 @@
     $screen.appendChild(ta);
     safetyNote();
 
-    // 下のボタン
-    if (editing) {
+    var nextBtn = null, label = null;
+    if (daily) {
+      // 今日の1問：書いたら「これで今日の1歩」、空欄なら「今日はここまで」。ボタンは主に1つ
+      label = function () { return ta.value.trim() ? H.oneStep : H.stop; };
+      nextBtn = btn(label(), "btn-primary", function () {
+        markSafetySeen();
+        if (ans(step.key)) { answered(step.key); completeDaily(state.finished ? null : step.next); }
+        else go("rest", { noHistory: true });
+      });
+      $actions.appendChild(nextBtn);
+      $actions.appendChild(btn(C.buttons.skip, "btn-ghost", function () {
+        markSafetySeen(); state.marks[step.key] = true; answered(step.key, "unsaid");
+        completeDaily(state.finished ? null : step.skipNext);
+      }));
+    } else if (editing) {
       $actions.appendChild(btn(C.buttons.save, "btn-primary", function () { finishEdit(step); }));
       $actions.appendChild(btn(rewritingMark ? "今回はとばす" : C.buttons.backToRoadmap, "btn-ghost", function () { finishEdit(step, true); }));
     } else {
       var row = el("div", { class: "row" });
       if (state.history.length) row.appendChild(btn(C.buttons.back, "btn-secondary btn-back btn-small", back));
-      // 空欄なら「とばして次へ」、書いたら「次へ」
-      var nextBtn = btn(ans(step.key) ? C.buttons.next : C.buttons.skipEmpty, "btn-primary", function () {
+      label = function () { return ta.value.trim() ? C.buttons.next : C.buttons.skipEmpty; };
+      nextBtn = btn(label(), "btn-primary", function () {
         markSafetySeen();
-        if (ans(step.key)) { delete state.marks[step.key]; go(step.next); }
+        if (ans(step.key)) { answered(step.key); go(step.next); }
         else go(step.skipNext);
       });
       row.appendChild(nextBtn);
@@ -147,12 +273,13 @@
       $actions.appendChild(btn(C.buttons.skip, "btn-ghost", function () {
         markSafetySeen();
         state.marks[step.key] = true;
+        answered(step.key, "unsaid");
         go(step.skipNext);
       }));
     }
     ta.addEventListener("input", function () {
       state.answers[step.key] = ta.value; save();
-      if (nextBtn) nextBtn.textContent = ta.value.trim() ? C.buttons.next : C.buttons.skipEmpty;
+      if (nextBtn && label) nextBtn.textContent = label();
     });
   }
   function safetyNote() {
@@ -166,11 +293,13 @@
   // ---------- 理想カードを選ぶ（中核アクション） ----------
   function renderCards(step) {
     var sec = C.sections[step.section], U = C.cardsUI, cards = C.ideaCards;
+    var daily = dailyNow();
     var run = state.cardRun || (state.cardRun = { i: 0, near: [] });
     if (run.i >= cards.length) run.i = cards.length - 1;
     var card = cards[run.i];
     $stage.textContent = sec.label + "｜" + sec.value;
-    $screen.appendChild(buddy(step.pose, step.line));
+    if (daily) $screen.appendChild(dailyBanner());
+    $screen.appendChild(hassy(step.pose, step.line));
     $screen.appendChild(el("h1", { class: "question", text: step.q }));
     if (step.sub) $screen.appendChild(el("p", { class: "sub", text: step.sub }));
 
@@ -226,11 +355,12 @@
     row.appendChild(btn(U.near, "btn-primary btn-choice", function () { decide(true); }));
     $actions.appendChild(row);
     var sub = el("div", { class: "row" });
+    var enough = daily ? H.cardsEnoughNear : U.enoughNear;
     if (run.i > 0) sub.appendChild(btn(U.undo, "btn-ghost", function () { undoCard(); save(); render(); }));
-    if (run.near.length >= U.enoughNear) sub.appendChild(btn(U.finishEarly + "（" + run.near.length + "）", "btn-ghost", function () { finishCards(step); }));
+    if (run.near.length >= enough) sub.appendChild(btn(U.finishEarly + "（" + run.near.length + "）", "btn-ghost", function () { finishCards(step); }));
     if (sub.childNodes.length) $actions.appendChild(sub);
   }
-  function undoCard(fromEnd) {
+  function undoCard() {
     var run = state.cardRun;
     if (!run || run.i <= 0) return;
     run.i = Math.min(run.i, C.ideaCards.length) - 1;
@@ -238,29 +368,30 @@
     if (k >= 0) run.near.splice(k, 1);
   }
   function finishCards(step) {
+    var daily = dailyNow();
     var near = state.cardRun.near.slice();
     state.answers.ideal_cards = near;
-    if (!near.length) {
-      state.answers.ideal_best = null;
-      if (state.edit) return finishEdit(step);
-      return go(step.skipNext);
+    answered(step.key);
+    var to;
+    if (!near.length) { state.answers.ideal_best = null; to = step.skipNext; }
+    else if (near.length === 1) { state.answers.ideal_best = near[0]; to = STEPS[step.next].next; }
+    else { if (near.indexOf(state.answers.ideal_best) < 0) state.answers.ideal_best = null; to = step.next; }
+    if (daily) return completeDaily(near.length > 1 || !state.finished ? to : null);
+    if (state.edit) {
+      if (near.length > 1) { state.history.push({ pos: state.pos, edit: state.edit }); state.pos = step.next; save(); render(); window.scrollTo(0, 0); return; }
+      return finishEdit(step);
     }
-    if (near.length === 1) {
-      state.answers.ideal_best = near[0];
-      if (state.edit) return finishEdit(step);
-      return go(STEPS[step.next].next);
-    }
-    if (near.indexOf(state.answers.ideal_best) < 0) state.answers.ideal_best = null;
-    if (state.edit) { state.history.push({ pos: state.pos, edit: state.edit }); state.pos = step.next; save(); render(); window.scrollTo(0, 0); return; }
-    go(step.next);
+    go(to);
   }
 
   // ---------- 近いカードから1枚選ぶ ----------
   function renderPick(step) {
     var sec = C.sections[step.section];
+    var daily = dailyNow();
     var near = state.answers.ideal_cards || [];
     $stage.textContent = sec.label + "｜" + sec.value;
-    $screen.appendChild(buddy(step.pose, step.line));
+    if (daily) $screen.appendChild(dailyBanner());
+    $screen.appendChild(hassy(step.pose, step.line));
     $screen.appendChild(el("h1", { class: "question", text: step.q }));
     if (step.sub) $screen.appendChild(el("p", { class: "sub", text: step.sub }));
     if (!near.length) {
@@ -271,11 +402,14 @@
     $screen.appendChild(el("div", { class: "pick-list" }, near.map(function (id) {
       var on = state.answers.ideal_best === id;
       return el("button", { class: "pick" + (on ? " on" : ""), type: "button", onclick: function () {
-        state.answers.ideal_best = id; save();
-        if (state.edit) finishEdit(step); else go(step.next);
+        state.answers.ideal_best = id;
+        answered(step.key);
+        if (daily) completeDaily(state.finished ? null : step.next);
+        else if (state.edit) finishEdit(step);
+        else go(step.next);
       } }, [CARDS[id] || id]);
     })));
-    if (state.history.length && !state.edit) $actions.appendChild(btn(C.buttons.back, "btn-secondary btn-small", back));
+    if (state.history.length && !state.edit && !daily) $actions.appendChild(btn(C.buttons.back, "btn-secondary btn-small", back));
   }
   function markSafetySeen() { if (!state.seenSafety) { state.seenSafety = true; save(); } }
 
@@ -286,10 +420,14 @@
     save(); render(); window.scrollTo(0, 0);
   }
   function finishEdit(step, skipped) {
+    var isCardStep = !!step.type; // カード・1枚選びは answered 済み
+    if (!skipped && !isCardStep && ans(step.key)) answered(step.key);
     if (state.edit && state.edit.queue) {
       if (!skipped) {
-        delete state.marks[step.key];
-        var head = STEPS[state.edit.queue[0]]; if (head) delete state.marks[head.key];
+        var head = STEPS[state.edit.queue[0]];
+        [step.key, head && head.key].forEach(function (k) {
+          if (k && state.marks[k]) { delete state.marks[k]; state.milestone = "rewrite"; }
+        });
         state.rewritten = true;
       }
       var rest = state.edit.queue.slice(1);
@@ -301,6 +439,78 @@
     var to = (state.edit && state.edit.returnTo) || "roadmap";
     state.edit = null;
     go(to, { noHistory: true });
+  }
+
+  // ---------- 育ち具合・連続日数 ----------
+  function growth() {
+    var parts = C.roadmap.blocks.map(function (b) {
+      var n = b.items.filter(function (it) { return ans(it.key); }).length;
+      return { title: b.title, ratio: n / b.items.length };
+    });
+    var total = parts.reduce(function (a, p) { return a + p.ratio; }, 0) / parts.length;
+    var stage = H.stages[0];
+    H.stages.forEach(function (s) { if (total >= s.min) stage = s; });
+    return { parts: parts, total: total, stage: stage };
+  }
+  function treeSvg(p) {
+    // 簡単な木：埋まるほど幹がのび、葉がふくらむ
+    var ns = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 80 80"); svg.setAttribute("class", "tree"); svg.setAttribute("aria-hidden", "true");
+    function add(tag, at) { var n = document.createElementNS(ns, tag); Object.keys(at).forEach(function (k) { n.setAttribute(k, at[k]); }); svg.appendChild(n); return n; }
+    add("rect", { x: 8, y: 70, width: 64, height: 4, rx: 2, fill: "#D3DDEE" });
+    if (p <= 0) { add("ellipse", { cx: 40, cy: 66, rx: 6, ry: 4, fill: "#55688C" }); return svg; }
+    var h = 8 + 34 * p, top = 70 - h;
+    var r = 6 + 18 * p;
+    add("rect", { x: 37, y: top + r * 0.5, width: 6, height: 70 - top - r * 0.5, rx: 3, fill: "#55688C" });
+    add("circle", { cx: 40, cy: top, r: r, fill: "#003DA5", "fill-opacity": 0.25 + 0.6 * p });
+    if (p >= 1) [[30, top - 4], [48, top + 2], [40, top + 10]].forEach(function (c) { add("circle", { cx: c[0], cy: c[1], r: 3.5, fill: "#F5A524" }); });
+    return svg;
+  }
+  function growthCard() {
+    var g = growth();
+    return el("div", { class: "growth" }, [
+      treeSvg(g.total),
+      el("div", { class: "growth-body" }, [
+        el("div", { class: "growth-head" }, [el("span", { text: H.growthTitle }), el("b", { text: g.stage.name + "（" + Math.round(g.total * 100) + "%）" })]),
+        el("div", { class: "growth-bars" }, g.parts.map(function (p) {
+          var fill = el("span", { class: "gbar-fill" }); fill.style.width = Math.round(p.ratio * 100) + "%";
+          return el("div", { class: "gbar" }, [el("span", { class: "gbar-label", text: p.title }), el("span", { class: "gbar-track" }, [fill])]);
+        })),
+      ]),
+    ]);
+  }
+  function streakCard(withMessage) {
+    var d = state.days;
+    var msg = d.total <= 1 ? H.streakFirst : d.streak === 1 ? H.streakRestart.replace("{total}", d.total - 1) : H.streakKeep;
+    return el("div", { class: "streak" }, [
+      el("div", { class: "streak-num" }, [el("b", { text: String(d.streak) }), el("span", { text: H.streakUnit })]),
+      el("div", { class: "streak-total", text: H.totalLabel.replace("{total}", d.total) }),
+      withMessage ? el("p", { class: "streak-msg", text: msg }) : null,
+    ]);
+  }
+
+  // ---------- 今日の1歩：できた ----------
+  function renderDone() {
+    $stage.textContent = H.todayLabel;
+    var r = state.reward;
+    $screen.appendChild(hassy(r ? r.pose : "guts", null));
+    $screen.appendChild(el("h1", { class: "rm-title center", text: H.doneTitle }));
+    $screen.appendChild(streakCard(true));
+    $screen.appendChild(growthCard());
+    // 次にやることは1つだけ ＋「今日はここまで」
+    var after = state.daily && state.daily.after;
+    if (after && STEPS[after]) $actions.appendChild(btn(H.continueFlow, "btn-primary", function () { go(after, { noHistory: true }); }));
+    else $actions.appendChild(btn(H.toRoadmap, "btn-primary", function () { go("roadmap", { noHistory: true }); }));
+    $actions.appendChild(btn(H.stop, "btn-ghost", function () { go("rest", { noHistory: true }); }));
+  }
+  function renderRest() {
+    $stage.textContent = H.restTitle;
+    $screen.appendChild(hassy(H.restPose, H.restLine));
+    $screen.appendChild(el("h1", { class: "rm-title center", text: H.restTitle }));
+    if (state.days.total) $screen.appendChild(streakCard(false));
+    $screen.appendChild(growthCard());
+    $actions.appendChild(btn(H.toRoadmap, "btn-ghost", function () { go("roadmap"); }));
   }
 
   // ---------- ロードマップ ----------
@@ -317,12 +527,20 @@
     if (opts.editable) { a.type = "button"; a.onclick = function () { startEdit(it.step); }; }
     return el(tag, a, [lbl, body]);
   }
+  function markQueue() {
+    var q = [];
+    shareBlocks().forEach(function (b) { b.items.forEach(function (it) { if (state.marks[it.key]) q.push(it.step); }); });
+    return q;
+  }
 
   function renderRoadmap() {
     $stage.textContent = "ロードマップ";
     var line = state.rewritten ? C.roadmap.lineAfterRewrite : C.roadmap.line;
-    $screen.appendChild(buddy(C.roadmap.pose, line));
+    $screen.appendChild(hassy(C.roadmap.pose, line));
     $screen.appendChild(el("h1", { class: "rm-title", text: C.roadmap.title }));
+    var row = el("div", { class: "rm-meta" }, [state.days.streak ? el("span", { class: "streak-chip", text: "連続 " + state.days.streak + "日" }) : null]);
+    $screen.appendChild(row);
+    $screen.appendChild(growthCard());
     $screen.appendChild(el("p", { class: "sub", text: "タップすると、その問いに戻って書き直せます。" }));
     C.roadmap.blocks.forEach(function (b) {
       $screen.appendChild(el("section", { class: "block" }, [el("h3", { text: b.title })].concat(
@@ -335,15 +553,18 @@
     }
     $screen.appendChild(el("p", { class: "foot-credit", text: C.credit }));
 
-    $actions.appendChild(btn(C.buttons.share, "btn-primary", function () { state.rewritten = false; go("share"); }));
-    $actions.appendChild(btn("最初の問いから、もう一度考える", "btn-ghost", function () { state.rewritten = false; go(C.config.firstStep); }));
+    // 次にやることは1つだけ：印があれば書き直し、なければ人に見せる。＋「今日はここまで」
+    var q = markQueue();
+    if (q.length) $actions.appendChild(btn(C.buttons.rewriteMarked + "（" + q.length + "）", "btn-primary", function () { state.rewritten = false; startEdit(q[0], q); }));
+    else $actions.appendChild(btn(C.buttons.share, "btn-primary", function () { state.rewritten = false; go("share"); }));
+    $actions.appendChild(btn(H.stop, "btn-ghost", function () { state.rewritten = false; go("rest"); }));
   }
 
   // ---------- 人に見せる ----------
   function renderShare() {
     var S = C.share;
     $stage.textContent = S.title + "｜" + S.value;
-    $screen.appendChild(buddy(S.pose, S.line));
+    $screen.appendChild(hassy(S.pose, S.line));
     $screen.appendChild(el("div", { class: "section-tag" }, [S.title, el("span", { class: "value", text: S.value })]));
     $screen.appendChild(el("p", { class: "sub", text: S.lead }));
     $screen.appendChild(el("div", { class: "share-qs" }, [
@@ -353,11 +574,9 @@
     $screen.appendChild(el("div", { class: "section-tag" }, ["印をつける", el("span", { class: "value", text: S.markValue })]));
     $screen.appendChild(el("p", { class: "sub", text: S.markLead }));
 
-    var count = 0;
     shareBlocks().forEach(function (b) {
       var rows = b.items.map(function (it) {
         var on = !!state.marks[it.key];
-        if (on) count++;
         var t = el("button", { class: "mark-toggle", type: "button", "aria-pressed": on ? "true" : "false",
           onclick: function () { if (state.marks[it.key]) delete state.marks[it.key]; else state.marks[it.key] = true; save(); render(); } },
           [on ? S.markOn : S.markOff]);
@@ -366,10 +585,9 @@
       $screen.appendChild(el("section", { class: "block" }, [el("h3", { text: b.title })].concat(rows)));
     });
 
-    var queue = [];
-    shareBlocks().forEach(function (b) { b.items.forEach(function (it) { if (state.marks[it.key]) queue.push(it.step); }); });
-    var b1 = btn(C.buttons.rewriteMarked + "（" + count + "）", "btn-primary", function () { if (queue.length) startEdit(queue[0], queue); });
-    if (!count) b1.disabled = true, b1.style.opacity = ".45";
+    var queue = markQueue();
+    var b1 = btn(C.buttons.rewriteMarked + "（" + queue.length + "）", "btn-primary", function () { if (queue.length) startEdit(queue[0], queue); });
+    if (!queue.length) { b1.disabled = true; b1.style.opacity = ".45"; }
     $actions.appendChild(b1);
     $actions.appendChild(btn(C.buttons.backToRoadmap, "btn-ghost", function () { go("roadmap"); }));
   }
@@ -389,11 +607,12 @@
 
     $sheetBody.appendChild(el("h3", { text: "メニュー" }));
     $sheetBody.appendChild(btn(C.buttons.toRoadmap, "btn-secondary btn-small", function () { closeSheet(); state.edit = null; go("roadmap"); }));
+    $sheetBody.appendChild(btn(C.buttons.share, "btn-secondary btn-small", function () { closeSheet(); state.edit = null; go("share"); }));
     $sheetBody.appendChild(btn("最初の問いへ", "btn-secondary btn-small", function () { closeSheet(); state.edit = null; go(C.config.firstStep); }));
     var del = btn("書いたことを全部消す", "btn-danger btn-small", function () {
       if (!del.classList.contains("armed")) { del.classList.add("armed"); del.textContent = "本当に消す（もう一度押す）"; return; }
       try { localStorage.removeItem(STORE_KEY); } catch (e) {}
-      state = blank(); closeSheet(); render(); window.scrollTo(0, 0);
+      state = blank(); save(); closeSheet(); window.scrollTo(0, 0);
     });
     $sheetBody.appendChild(del);
     $sheetBody.appendChild(el("p", { class: "credit", text: C.credit }));
@@ -410,6 +629,8 @@
     document.getElementById("brand").textContent = C.appName;
     if (state.pos === "roadmap") renderRoadmap();
     else if (state.pos === "share") renderShare();
+    else if (state.pos === "done") renderDone();
+    else if (state.pos === "rest") renderRest();
     else {
       var st = STEPS[state.pos] || STEPS[C.config.firstStep];
       if (st.type === "cards") renderCards(st);

@@ -39,22 +39,21 @@ window.AIBOU_CONTENT = {
   // ハッシーのひとことの中の {name} が、入れた名前に変わる（名前がないときは「{name}、」ごと消える）
   welcome: {
     pose: "fullbody",
-    line: "はじめまして、ハッシーです。10年後のこと、いっしょに考えよう。",
-    q: "なんて呼べばいい？",
-    sub: "ニックネームでOK。",
-    placeholder: "例：たくみ",
+    title: "10年後の自分に、/近い？ ちがう？", // 「/」で改行
+    line: "ハッシーです。カードを親指でめくって、近いものを選んでいこう。",
+    q: "呼び名（なくてもOK）",
+    placeholder: "例：あだ名でOK",
     maxLength: 12,
-    start: "はじめる",
+    start: "カードをめくる",
     privacy: "入力は この端末の中だけに残ります",
+    // 最初の画面に貼るステッカー（cards.js にある本物のカードの文言）
+    stickers: ["人の役に立ちたい", "自由な時間がほしい", "世界で活躍したい"],
   },
 
   // はじめて使う人の短い流れ（発表の場で数分で終わるように）：
-  //   理想カードを選ぶ（区切りを短く・1枚「近い」で選べる）→ なんで？に一言 → ロードマップに1つ載る
+  //   理想カードを選ぶ（「近い」で木に枝が伸びる）→ 木の画面から1枚えらぶ → なんで？に一言 → ロードマップに1つ載る
   //   そのあとは「続きを書く」で、いつもの流れ（経験から）に戻れる
   quick: {
-    roundSize: 5,      // はじめてのときの区切り（ふだんは cards.js の roundSize）
-    enoughNear: 1,     // 「近い」がこの枚数以上で「これで選ぶ」を出す
-    finishEarly: "これで選ぶ",
     atStep: "why",     // この問いに答えたら（「うまく言えない」でも）ロードマップへ
     resumeAt: "exp1",  // 続きはここから
     roadmapLine: "{name}、ロードマップに最初の1つが載ったよ。続きは、いつでも1問ずつ。",
@@ -94,28 +93,37 @@ window.AIBOU_CONTENT = {
   cardsUI: {
     near: "近い",
     far: "ちがう",
-    undo: "ひとつもどる",
+    undo: "もどる",
+    undoMenu: "1枚前のカードにもどる",
     stop: "今日はここまで",
-    finishEarly: "ここまでで選ぶ",
-    enoughNear: 3, // 「近い」がこの枚数以上で「ここまでで選ぶ」を出す
+    toTree: "木を見る",
     swipeHint: "右にスワイプで「近い」、左で「ちがう」",
-    progress: "区切りまで あと{n}枚",
     digLabel: "掘り下げ",
     digFrom: "「{parent}」が近いなら…",
     mixLabel: "組み合わせ",
+    nearMixLabel: "近い組み合わせ",
     ownLabel: "自分の言葉で",
     ownText: "どのカードもしっくりこない？ 自分の言葉で書いてみよう",
     ownPlaceholder: "例：好きな人たちと、小さな島で暮らしたい",
-    ownSave: "これを「近い」にする",
+    ownSave: "近いに入れる",
     ownSkip: "今はいい",
-    breakTitle: "「近い」が {n}枚 たまったよ",
-    breakTitleNone: "まだ「近い」はないね",
-    breakLine: "ここで一番近い1枚を選んでもいいし、もう少し見てもいいよ。",
-    breakLineNone: "ぴったりがなくても大丈夫。もう少し見るか、経験から考えてみよう。",
-    breakLast: "今日はここまで見れば十分。",
-    toPick: "いちばん近い1枚を選ぶ",
-    more: "もう少し見る",
-    toExp: "経験から考える",
+    // 木（「近い」にしたカードが葉になって枝が伸びる）
+    treeMini: "あなたの木",
+    treeLeaves: "葉 {n}枚",
+    treeEmpty: "「近い」で、ここに枝が伸びるよ",
+    dailyNearDone: "今日の1歩、できた。連続{n}日め。",
+  },
+
+  // 木の画面
+  tree: {
+    title: "あなたの木",
+    pose: "point",
+    line: "{name}、枝が多い向きが、今の{name}の大事にしているもの。めくるほど育つよ。",
+    lineEmpty: "「近い」を選ぶと、ここに枝が伸びるよ。",
+    branches: "伸びた枝",
+    branchCount: "{label} {n}枚",
+    more: "カードの続きをめくる",
+    toPick: "いちばん近い1枚をえらぶ",
   },
 
   steps: [
@@ -123,21 +131,21 @@ window.AIBOU_CONTENT = {
     {
       id: "cards", type: "cards", section: "ideal", key: "ideal_cards",
       q: "10年後のあなたに、近い？",
-      sub: "直感でOK。親指で選んでいこう。",
       pose: "think", line: "{name}、考えすぎなくていいよ。近い？ ちがう？",
       next: "pick", skipNext: "exp1",
     },
     {
       id: "pick", type: "pick", section: "ideal", key: "ideal_best",
       q: "「近い」にした中で、いちばん近いのは？",
-      sub: "タップで1枚選んでね。",
+      sub: "最後に選んだ1枚にしてあるよ。ちがえばタップで変えてね。",
+      confirm: "この1枚にする",
       pose: "point", line: "いいね、{name}。その中から1枚だけ。",
       next: "why", skipNext: "why",
     },
     {
       id: "why", section: "ideal", key: "ideal_why",
       q: "なんで？",
-      qWithBest: "「{best}」。なんで？",
+      qWithBest: "「{best}」って、なんで？",
       sub: "一言でいいよ。言葉にならなければ「うまく言えない」でOK。",
       placeholder: "例：家族に楽をさせたいから",
       pose: "think", line: "{name}、ひとつだけ聞かせて。",
@@ -302,6 +310,9 @@ window.AIBOU_CONTENT = {
       { key: "exp_redo", label: "もう一度戻れるなら", step: "exp4b" },
     ],
     emptyText: "まだ空白。ここから書けるよ",
+    nextText: "次はここに入るよ。タップで書ける",
+    nextTextQuick: "下の「続き」で経験を書いたら、次はここに入るよ",
+    restText: "まだ空いている所が、あと{n}つ。1つ入るたびに、ここに増えていくよ。",
   },
 
   // 「人に見せる」（あえて、共有する → ジブンゴーストバスター）
@@ -319,6 +330,7 @@ window.AIBOU_CONTENT = {
     markValue: "ジブンゴーストバスター",
     markOn: "印あり",
     markOff: "印をつける",
+    emptySummary: "まだ空いている所（{n}）",
     pose: "phone",
     line: "話してみると、足りない所が見えてくるよ。",
   },
@@ -328,7 +340,7 @@ window.AIBOU_CONTENT = {
     todayLabel: "今日の1問",
     // 今日の1問の選び方：印のある所 → まだ空いている所 → 前に書いた所を順番に（ロードマップがそろうまでは「続きの問い」）
     dailyLines: {
-      flow: "おかえり、{name}！ 今日は続きから1問だけ。",
+      flow: "{name}、昨日の続きから。1枚「近い」を選べば今日の1歩。",
       marked: "前に「うまく言えない」だった所。4つの視点をヒントに、1行だけ。",
       empty: "まだ空いている所だよ。1行でOK。",
       again: "前に書いた所。読み返して、足したいことはある？",
@@ -338,7 +350,6 @@ window.AIBOU_CONTENT = {
     stop: "今日はここまで",
     continueFlow: "続きの問いへ",
     toRoadmap: "ロードマップを見る",
-    cardsEnoughNear: 1, // 今日の1問がカードのときは1枚「近い」にすれば終われる
 
     doneTitle: "今日の1歩、できた！",
     streakUnit: "日連続",

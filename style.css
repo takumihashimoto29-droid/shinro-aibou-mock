@@ -6,7 +6,7 @@
  */
 @font-face {
   font-family: "CorpLogo";
-  src: url("assets/fonts/corporate-logo-bold-subset.woff2") format("woff2");
+  src: url("assets/fonts/corporate-logo-bold-subset.woff2?v=20261208b") format("woff2");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
@@ -155,38 +155,40 @@ button { font: inherit; color: inherit; }
 .hero {
   position: relative; overflow: hidden;
   background: var(--brand); color: var(--paper);
-  border: var(--line); border-radius: var(--r-card);
-  min-height: 330px; padding: 22px 20px 20px; margin-top: 4px;
+  border: var(--line); border-radius: 30px;
+  min-height: 420px; padding: 20px 18px 18px; margin-top: 4px;
 }
+.hero-branch { position: absolute; left: 0; bottom: 0; width: 100%; height: auto; aspect-ratio: 360 / 420; z-index: 0; }
 .hero-title {
-  position: relative; z-index: 2;
-  font-family: var(--font-display); font-weight: 700;
-  font-size: 40px; line-height: 1.1; letter-spacing: -.01em; margin: 0; max-width: 11em;
+  position: relative; z-index: 2; margin: 0;
+  font-family: var(--font-display); font-weight: 700; letter-spacing: -.02em;
 }
-.hero-stickers { position: relative; z-index: 2; margin-top: 18px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.hero-title .lead { display: block; font-size: 22px; line-height: 1.2; margin: 0 0 6px 2px; }
+.hero-title .big { display: block; font-size: 84px; line-height: .98; letter-spacing: -.04em; }
+.hero-stickers { position: relative; z-index: 3; margin-top: 18px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+/* 最初の画面の見本カード（流れるカードと同じ形。押せる物に見せない） */
 .sticker {
-  display: inline-block; border: var(--line); border-radius: var(--r-pill);
-  padding: 6px 14px; font-family: var(--font-display); font-weight: 700; font-size: 16px;
+  display: inline-block; border: var(--line); border-radius: 16px;
+  padding: 10px 14px; font-family: var(--font-display); font-weight: 700; font-size: 18px; line-height: 1.2;
 }
-.sticker.s0 { transform: rotate(-4deg); }
-.sticker.s1 { transform: rotate(3deg); margin-left: 22px; }
-.sticker.s2 { transform: rotate(-2deg); margin-left: 6px; }
 .hero-hassy {
-  position: absolute; right: -6px; bottom: -40px; z-index: 1;
-  width: 118px; height: 250px;
-  background: var(--paper); border: var(--line); border-radius: 60px 60px 0 0; overflow: hidden;
+  position: absolute; right: 12px; bottom: -30px; z-index: 2;
+  width: 112px; height: 200px;
+  background: var(--paper); border: var(--line); border-radius: 56px 56px 0 0; overflow: hidden;
 }
 .hero-hassy img { width: 100%; height: auto; display: block; margin-top: 10px; }
-.hero-line { font-size: 15px; margin: 14px 2px 6px; }
-.welcome-form { margin: 8px 0 0; }
-.field-label { display: block; font-size: 13px; font-weight: 700; margin: 0 0 6px 4px; }
+.screen.is-welcome { display: flex; flex-direction: column; }
+.is-welcome .hero { flex: 1; }
+.hero-line { font-size: 15px; margin: 14px 2px 6px; text-wrap: balance; word-break: auto-phrase; }
+.welcome-form { margin: 14px 0 0; }
+.field-label { display: block; font-size: 16px; font-weight: 700; margin: 0 0 8px 4px; }
 .name-input {
   width: 100%; min-height: 56px; border: var(--line); border-radius: var(--r-pill);
   padding: 10px 20px; font: inherit; font-size: 19px; color: var(--ink); background: var(--paper);
   -webkit-appearance: none; appearance: none;
 }
 .name-input:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
-.privacy { font-size: 12px; color: var(--sub); margin: 8px 4px 0; }
+.privacy { font-size: 13px; color: var(--ink); margin: 8px 4px 0; }
 
 /* ---------- 理想カード（中核アクション） ---------- */
 .tree-mini {
@@ -416,3 +418,76 @@ details.exps summary { cursor: pointer; font-size: 14px; font-weight: 700; }
 }
 @keyframes branch-grow { to { stroke-dashoffset: 0; } }
 @keyframes leaf-in { from { transform: scale(0); } to { transform: scale(1); } }
+
+/* ---------- 流れるカード（下から上へ流れ、近いものだけさわる） ---------- */
+.screen.is-flow { display: flex; flex-direction: column; gap: 8px; padding-bottom: 0; min-height: 0; }
+.app:has(.is-flow) { height: 100vh; height: 100dvh; }
+.flow-top {
+  flex: none; position: relative;
+  background: var(--paper); border: var(--line); border-radius: var(--r-card); padding: 8px 16px 10px;
+}
+.is-flow .tree-mini { padding: 0; border: 0; border-radius: 0; background: none; margin: 0; }
+.is-flow .tree-mini .vtree { height: 168px; transition: height 300ms ease-out; }
+.flow-top.is-empty .tree-mini .vtree { height: 96px; }
+.flow-top.is-mid .tree-mini .vtree { height: 140px; }
+.is-flow .tree-mini-label { display: none; }
+.flow-open {
+  flex: none; min-height: 44px; padding: 0 16px; cursor: pointer;
+  background: var(--ink); color: var(--paper); border: var(--line); border-radius: var(--r-pill);
+  font-family: var(--font-display); font-weight: 700; font-size: 15px; letter-spacing: .03em;
+}
+.flow-open[hidden] { display: none; }
+.flow-voice { flex: none; display: flex; align-items: center; gap: 10px; padding: 0 2px; }
+.flow-face { flex: none; width: 40px; height: 40px; border: var(--line); border-radius: var(--r-pill); overflow: hidden; background: var(--paper); }
+.flow-face img { width: 100%; height: 100%; object-fit: cover; object-position: center 0; display: block; }
+.flow-say {
+  flex: 1; margin: 0; font-family: var(--font-display); font-weight: 700;
+  font-size: 17px; line-height: 1.35; text-wrap: balance; word-break: auto-phrase;
+}
+.flow-window { position: relative; flex: 1; min-height: 260px; margin: 0 -16px; }
+.flow {
+  position: absolute; inset: 0; overflow: hidden; touch-action: manipulation;
+  /* 上と下の端は、地の色にとけるように切る（色のグラデーションではなく、見える範囲の切り方） */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%);
+          mask-image: linear-gradient(to bottom, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%);
+}
+.flow-card {
+  position: absolute; top: 0;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  padding: 14px 14px 12px; text-align: left; cursor: pointer;
+  border: var(--line); border-radius: 20px; will-change: transform;
+  -webkit-tap-highlight-color: transparent;
+}
+.flow-text { font-family: var(--font-display); font-weight: 700; font-size: 17px; line-height: 1.38; letter-spacing: -.01em; text-wrap: balance; }
+/* 文節の切れ目（app.js の phrased が <wbr> を入れる）でだけ折り返す。入りきらないときだけ字の途中で */
+.phrased { word-break: keep-all; overflow-wrap: break-word; }
+.flow-card.is-short { padding: 18px 14px; }
+.flow-card.is-short .flow-text { font-size: 23px; line-height: 1.2; }
+.flow-tag { font-size: 13px; font-weight: 700; line-height: 1.2; }
+.flow-card.picked { pointer-events: none; }
+.flow-hint { margin: 0; text-align: center; font-size: 14px; font-weight: 700; color: var(--ink); }
+.btn-link { min-height: 44px; font-size: 14px; font-weight: 700; font-family: var(--font-body); }
+.app:has(.is-flow) .actions { padding-top: 8px; gap: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .flow-card.picked { opacity: 0; }
+}
+/* 押した手ごたえ（taste-skill：押せる物はすべて答える。傾けない） */
+.btn, .flow-card, .menu-btn { transition: scale 120ms ease-out, translate 120ms ease-out, background-color 120ms linear; }
+.btn:active, .menu-btn:active { scale: .97; }
+.flow-card:active { scale: .96; }
+@media (hover: hover) {
+  .btn:hover, .menu-btn:hover { translate: 0 -1px; }
+  .flow-card:hover { scale: 1.02; }
+}
+.btn-mini { min-height: 44px; }
+/* 最初の画面は、開いたときに一度だけ入ってくる */
+@media (prefers-reduced-motion: no-preference) {
+  .hero-title .lead, .hero-title .big { animation: hero-in 520ms cubic-bezier(.2,.7,.2,1) both; }
+  .hero-title .b1 { animation-delay: 80ms; }
+  .hero-title .b2 { animation-delay: 160ms; }
+  .hero-stickers .sticker { animation: hero-in 520ms cubic-bezier(.2,.7,.2,1) 260ms both; }
+}
+@keyframes hero-in { from { opacity: 0; translate: 0 18px; } to { opacity: 1; translate: 0 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .btn, .flow-card, .menu-btn { transition: none; }
+}

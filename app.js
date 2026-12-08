@@ -530,6 +530,7 @@
   // 場所・相手の部品（組み合わせ・近い組み合わせ）
   var M = DECK.mix;
   function partsOf(id) {
+    if (/^gx~/.test(id)) return (state.customCards[id] && state.customCards[id].parts) || [];
     var m = /^mix-(\d+)-(\d+)-/.exec(id) || /^nx~.*~(\d+|x)~(\d+|x)$/.exec(id);
     if (!m) return [];
     var out = [];
@@ -544,7 +545,7 @@
       var w = pickWeighted(range(M.where.length), function (i) { return wOf(run.wx, "w" + i); });
       var h = pickWeighted(range(M.who.length), function (i) { return wOf(run.wx, "h" + i); });
       var id = "mix-" + w + "-" + h + "-" + d;
-      if (isSeen(run, id)) continue;
+      if (isSeen(run, id) || (M.where[w] + M.who[h] + M.doing[d].text).length > 27) continue;
       state.customCards[id] = { text: M.where[w] + "、" + M.who[h] + "、" + M.doing[d].text, tag: M.doing[d].tag, kind: "mix" };
       return cardObj(id);
     }
@@ -565,6 +566,7 @@
       var id = "nx~" + baseId + "~" + w + "~" + h;
       if (isSeen(run, id)) continue;
       var text = (w !== "x" ? M.where[w] + "、" : "") + (h !== "x" ? M.who[h] + "、" : "") + c.text;
+      if (text.length > 30) continue;
       state.customCards[id] = { text: text, tag: c.tag, kind: "nx", parent: baseId };
       return cardObj(id);
     }
@@ -630,7 +632,283 @@
   function snapshot(run) { var c = JSON.parse(JSON.stringify(run)); c.snaps = []; return c; }
   function colorOf(tag) { return TG[tag] || TG.own; }
 
+  // ---------- 流れるカード：たくさんのカードが下から上へ流れ、近いものだけ親指でさわる ----------
+  // 言い回しの組み合わせ（cards.js の gen）：やりたいこと × 言い方 × いつ／どこで／だれと
+  var G = DECK.gen;
+  function drawGen(run, tag) {
+    for (var t = 0; t < 30; t++) {
+      var ai = tag ? pickWeighted(range(G.acts.length).filter(function (i) { return G.acts[i].tag === tag; }), function () { return 1; })
+                   : pickWeighted(range(G.acts.length), function (i) { return wOf(run.w, G.acts[i].tag); });
+      if (ai == null) return null;
+      var act = G.acts[ai];
+      // 言い方の出やすさ（「正直に言うと」「それがあれば十分」は、くり返すと作り物に見えるので少なめ）
+      var L = pickWeighted(act.ok.split(""), function (k) { return G.formWeight[k] == null ? 1 : G.formWeight[k]; });
+      var forms = G.forms[L], fi = Math.floor(Math.random() * forms.length), f = forms[fi];
+      if (/毎日/.test(f) && /毎/.test(act.a)) continue;
+      var parts = [], v = "";
+      if (f.indexOf("{w}") >= 0) {
+        if (WHERE_NG.test(act.a)) continue;
+        var w = pickWeighted(range(M.where.length), function (i) { return wOf(run.wx, "w" + i); });
+        f = f.replace("{w}", M.where[w]); parts.push("w" + w); v += "w" + w;
+      }
+      if (f.indexOf("{h}") >= 0) {
+        if (WHO_NG.test(act.a)) continue;
+        var h = pickWeighted(range(M.who.length), function (i) { return wOf(run.wx, "h" + i); });
+        f = f.replace("{h}", M.who[h]); parts.push("h" + h); v += "h" + h;
+      }
+      if (f.indexOf("{t}") >= 0) { var ti = Math.floor(Math.random() * G.time.length); f = f.replace("{t}", G.time[ti]); v += "t" + ti; }
+      if (f.indexOf("{b}") >= 0) { var bi = Math.floor(Math.random() * G.timeBy.length); f = f.replace("{b}", G.timeBy[bi]); v += "b" + bi; }
+      var id = "gx~" + ai + "~" + L + fi + "~" + v;
+      if (isSeen(run, id) || f.replace("{a}", act.a).length > 28) continue; // 長すぎる文（4行をこえる）は出さない
+      state.customCards[id] = { text: f.replace("{a}", act.a), tag: act.tag, kind: "gen", parts: parts };
+      return cardObj(id);
+    }
+    return null;
+  }
+  // 流れに出す次の1枚（自分の言葉で書くカードは流さない）
+  function flowNext(run) {
+    while (run.queue.length) {
+      var q = cardObj(run.queue.shift());
+      if (q && run.seen.indexOf(q.id) < 0) return q;
+    }
+    var r = Math.random();
+    var c = (r < 0.4 ? drawGen(run) : r < 0.55 ? drawMix(run) : r < 0.7 ? drawNearMix(run) : null);
+    return c || drawBase(run) || drawGen(run) || drawMix(run) || recycle(run);
+  }
+  function reducedMotion() { return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
+
+  function renderFlow(step) {
+    var U = C.cardsUI, F = C.flow;
+    var daily = dailyNow();
+    var run = state.cardRun && state.cardRun.seen ? state.cardRun : (state.cardRun = newRun(state.answers.ideal_cards || []));
+    run.cur = null;
+    $stage.textContent = daily ? H.todayLabel : "";
+    $screen.classList.add("is-flow");
+    var still = reducedMotion();
+    var $treeBox = el("div", { class: "flow-top" });
+    var $tree = treeMini(null);
+    var $say = phrased(el("p", { class: "flow-say", "aria-live": "polite" }), nm(daily ? H.dailyLines.flow : F.say));
+    // 木の箱そのものが「木を見る」ボタン（葉が1枚から）。数は出さず、木の大きさで見せる
+    var $open = el("button", { class: "flow-open", type: "button", text: F.toTree, onclick: function () { stopFlow(); markSafetySeen(); go("tree"); } });
+    function setCount() {
+      var n = (state.answers.ideal_cards || []).length;
+      $treeBox.className = "flow-top" + (n ? (n >= 5 ? " is-big" : " is-mid") : " is-empty");
+      $open.hidden = !n;
+    }
+    $treeBox.appendChild($tree);
+    setCount();
+    $screen.appendChild($treeBox);
+    $screen.appendChild(el("div", { class: "flow-voice" }, [el("span", { class: "flow-face" }, [img("think")]), $say, $open]));
+    var $flow = el("div", { class: "flow", role: "list", "aria-label": F.aria });
+    var $wrap = el("div", { class: "flow-window" }, [$flow]);
+    var $pause = el("button", { class: "btn btn-ghost btn-link", type: "button", "aria-pressed": "false", text: F.pause, onclick: function () {
+      held = !held; paused = held; $pause.textContent = held ? F.play : F.pause; $pause.setAttribute("aria-pressed", held ? "true" : "false");
+    } });
+    $screen.appendChild($wrap);
+    function bottom() {
+      $actions.innerHTML = "";
+      var n = (state.answers.ideal_cards || []).length;
+      if (!n) $actions.appendChild(el("p", { class: "flow-hint", text: still ? F.hintStill : F.hint }));
+      $actions.appendChild(btn(U.stop, "btn-ghost btn-link", function () { stopFlow(); stopCards(); }));
+    }
+    bottom();
+
+    var items = [], paused = false, held = false, alive = true, last = 0, raf = 0;
+    var lanes = [{ x: 0, speed: 30, bottom: 0 }, { x: 1, speed: 37, bottom: 0 }];
+    var GAP = 10, PAD = 16, held_back = [];
+    function laneW() { return ($flow.clientWidth - PAD * 2 - GAP) / 2; }
+    // 列のすぐ上のカードと、となりの列のいちばん下のカードとは、ちがう色にする
+    function lastIn(lane) { var b = null; items.forEach(function (it) { if (it.lane === lane && !it.done && (!b || it.y > b.y)) b = it; }); return b; }
+    function clash(c, lane) {
+      var col = colorOf(c.tag).color;
+      return lanes.some(function (l) { var b = lastIn(l); return b && colorOf(b.c.tag).color === col && (l === lane || Math.abs(b.y + b.h - (lane.bottom || 0)) < 140); });
+    }
+    function draw(lane) {
+      for (var i = 0; i < held_back.length; i++) if (!clash(held_back[i], lane)) return held_back.splice(i, 1)[0];
+      for (var t = 0; t < 5; t++) {
+        var c = flowNext(run);
+        if (!c) return held_back.shift() || null;
+        if (!clash(c, lane) || t === 4) return c;
+        held_back.push(c); run.seen.push(c.id); // 待たせたカードを、もう一度引かないように
+      }
+      return null;
+    }
+    function textNode(text) { return phrased(el("span", { class: "flow-text" }), text); }
+    function spawn(lane, y) {
+      var c = draw(lane);
+      if (!c) return null;
+      run.seen.push(c.id); run.n++; run.sn++;
+      var col = colorOf(c.tag);
+      var $c = el("button", { class: "flow-card kind-" + c.kind, type: "button", role: "listitem" }, [
+        textNode(c.text),
+        c.text.length > 9 ? el("span", { class: "flow-tag", text: TAGLABEL[c.tag] || "" }) : null,
+      ]);
+      $c.style.background = col.color; $c.style.color = col.ink;
+      var len = c.text.length;
+      $c.classList.add(len <= 8 ? "is-short" : "is-long");
+      var w = laneW();
+      $c.style.width = w + "px";
+      $c.style.left = (PAD + (lane.x ? w + GAP : 0)) + "px";
+      var tilt = 0; // 読む中身は傾けない（taste-skill）
+      $flow.appendChild($c);
+      var it = { c: c, el: $c, lane: lane, y: y, h: $c.offsetHeight, tilt: tilt, done: false };
+      $c.style.transform = "translateY(" + y + "px) rotate(" + tilt + "deg)";
+      $c.addEventListener("click", function () { pick(it); });
+      items.push(it);
+      lane.bottom = y + it.h;
+      return it;
+    }
+    function fill() {
+      var H0 = $flow.clientHeight;
+      lanes.forEach(function (lane, li) {
+        var y = li ? 56 : PAD;
+        while (y < H0 + (still ? -40 : 60)) { var it = spawn(lane, y); if (!it) break; y += it.h + GAP; if (still && y > H0 - 20) break; }
+      });
+      if (still) items.slice().forEach(function (it) { if (it.y + it.h > $flow.clientHeight) { it.el.remove(); items.splice(items.indexOf(it), 1); } });
+    }
+    function drop(it) {
+      it.done = true; it.el.remove(); items.splice(items.indexOf(it), 1);
+      // さわらずに流れていったカード：組み合わせの文は残さない（「ちがう」ほど強くは覚えない）
+      if (!state.answers.ideal_cards || state.answers.ideal_cards.indexOf(it.c.id) < 0) {
+        if (it.c.kind === "mix" || it.c.kind === "nx" || it.c.kind === "gen") delete state.customCards[it.c.id];
+      }
+    }
+    function tick(t) {
+      if (!alive) return;
+      if (!$flow.isConnected) { alive = false; return; }
+      var dt = last ? Math.min(0.05, (t - last) / 1000) : 0; last = t;
+      if (!paused) {
+        var H0 = $flow.clientHeight;
+        lanes.forEach(function (lane) { lane.bottom = -1e9; });
+        // 列ごとに上から順に動かす。さわって抜けた所は、下のカードが速めに上がってつめる
+        lanes.forEach(function (lane) {
+          items.filter(function (it) { return it.lane === lane && !it.done; }).sort(function (a, b) { return a.y - b.y; }).forEach(function (it) {
+            var ny = it.y - lane.speed * dt;
+            if (lane.bottom > -1e8 && ny > lane.bottom + GAP + 2) ny = Math.max(lane.bottom + GAP, ny - 260 * dt);
+            else if (lane.bottom < -1e8 && ny > 24) ny = Math.max(24, ny - 260 * dt); // 上が空いたら、いちばん上のカードも速めに上がる
+            it.y = ny;
+            it.el.style.transform = "translateY(" + it.y.toFixed(1) + "px) rotate(" + it.tilt + "deg)";
+            if (it.y + it.h < -8) drop(it);
+            else lane.bottom = it.y + it.h;
+          });
+        });
+        lanes.forEach(function (lane) { if (lane.bottom < H0 + 4) spawn(lane, Math.max(H0 + 4, lane.bottom + GAP)); });
+      }
+      raf = requestAnimationFrame(tick);
+    }
+    stopFlow = function () { alive = false; cancelAnimationFrame(raf); };
+    $flow.addEventListener("pointerdown", function () { paused = true; });
+    ["pointerup", "pointercancel", "pointerleave"].forEach(function (ev) { $flow.addEventListener(ev, function () { paused = held; }); });
+
+    function pick(it) {
+      if (it.done) return;
+      it.done = true;
+      markSafetySeen();
+      run.snaps.push(snapshot(run)); if (run.snaps.length > 10) run.snaps.shift();
+      var card = it.c, id = card.id;
+      if (run.near.indexOf(id) < 0) run.near.push(id);
+      state.answers.ideal_cards = run.near.slice();
+      recordDay();
+      if (dailyNow()) state.daily.done = true;
+      bump(run.w, card.tag, true);
+      partsOf(id).forEach(function (k) { bump(run.wx, k, true); });
+      // 次は「近く」から：一段具体的なカード → 同じ分類の言い回し → 木で隣の分類
+      var q = [], base = CARD[id] ? id : card.parent;
+      if (base && CARD[base]) {
+        var kids = CARD[base].kids.filter(function (k) { return !isSeen(run, k); });
+        kids.sort(function () { return Math.random() - 0.5; });
+        q = kids.slice(0, D.digMax);
+        if (!q.length) { var nx = makeNearMix(run, base); if (nx) q.push(nx.id); }
+      }
+      if (!q.length) { var g = drawGen(run, card.tag); if (g) q.push(g.id); }
+      if (Math.random() < D.neighborRate) { var nb = neighborCard(run, card.tag); if (nb) q.push(nb); }
+      run.queue = q.concat(run.queue.filter(function (k) { return q.indexOf(k) < 0; })).slice(0, 8);
+      save();
+      // カードが木へ飛んでいき、枝が伸びる
+      var fr = $flow.getBoundingClientRect(), tr = $tree.getBoundingClientRect(), cr = it.el.getBoundingClientRect();
+      var tx = tr.left + tr.width / 2 - (cr.left + cr.width / 2), ty = tr.top + tr.height * 0.45 - (cr.top + cr.height / 2);
+      it.el.classList.add("picked");
+      it.el.style.zIndex = 3;
+      if (!still) {
+        it.el.animate([
+          { transform: "translateY(" + it.y + "px) rotate(" + it.tilt + "deg) scale(1)" },
+          { transform: "translateY(" + (it.y - 8) + "px) rotate(0deg) scale(1.06)", offset: 0.25 },
+          { transform: "translate(" + tx + "px," + (it.y + ty) + "px) rotate(0deg) scale(.12)", opacity: 0.2 },
+        ], { duration: 520, easing: "cubic-bezier(.5,0,.6,1)", fill: "forwards" });
+      }
+      var y0 = it.y, lane = it.lane;
+      setTimeout(function () {
+        if (!$flow.isConnected) return;
+        it.el.remove(); items.splice(items.indexOf(it), 1);
+        var $n = treeMini(id);
+        $tree.replaceWith($n); $tree = $n;
+        phrased($say, flowLine(card));
+        setCount(); bottom();
+        if (still) { var nit = spawn(lane, y0); if (nit && nit.y + nit.h > $flow.clientHeight) { nit.el.remove(); items.pop(); } }
+      }, still ? 0 : 480);
+      void fr;
+    }
+    requestAnimationFrame(function () { fill(); if (!still) raf = requestAnimationFrame(tick); });
+  }
+  var stopFlow = function () {};
+  // 日本語を文節の切れ目でだけ折り返す（CSS の keep-all と <wbr>）。切れ目にするのは：
+  //  ・「、」「。」「」」のあと、「「」の前
+  //  ・「を」のあと（次が「、」でなければ）
+  //  ・漢字・カタカナのすぐあとの助詞（に・で・が・は・と・も・へ・や）のあと（次が助詞や「い」でなければ）
+  var KANA_OR_KANJI = /[゠-ヿ一-鿿々]/, AFTER_STOP = "はをにでがともへやのかよねっ、。」』？！…ー";
+  // ブラウザの単語の区切り（Intl.Segmenter）があれば、それで文節をつくる：中身の語から新しい文節を始め、
+  // 助詞・助動詞・記号は前の文節につける
+  var FN = ("の が を に で と は も へ や から まで より だけ ね よ か な だ です ます た たい い て って ない く し られる れる せる " +
+    "ように よう いたい いる ている ば ても でも けど ず ずに ながら など ほど くらい さ たり だり ん う じゃ ちゃ れ られ させ れば ら っ").split(" ");
+  var SEG = (window.Intl && Intl.Segmenter) ? new Intl.Segmenter("ja", { granularity: "word" }) : null;
+  function phrased(node, text) {
+    if (SEG) {
+      node.textContent = "";
+      var cur = "", first = true, lastW = "";
+      Array.from(SEG.segment(text)).forEach(function (p) {
+        var w = p.segment, fn = (/[おご]$/.test(lastW) && lastW.length === 1 && /^[一-鿿]/.test(w)) || (w !== "お" && w !== "ご" && FN.indexOf(w) >= 0) || /^[、。」』？！…ー・）]+$/.test(w) || (/^[぀-ゟ]$/.test(w) && w !== "お" && w !== "ご") ||
+          (/[一-鿿々]$/.test(cur) && /^[぀-ゟ]/.test(w)) || /[0-9０-９]$/.test(cur) ||
+          (/^[぀-ゟ]/.test(w) && /[぀-ゟ]$/.test(cur) && FN.indexOf(lastW) < 0 && !/[、。」』]$/.test(cur));
+        if (!first && !fn && cur && !/[「『（]$/.test(cur)) { node.appendChild(document.createTextNode(cur)); node.appendChild(document.createElement("wbr")); cur = ""; }
+        cur += w; first = false; lastW = w;
+      });
+      if (cur) node.appendChild(document.createTextNode(cur));
+      node.classList.add("phrased");
+      return node;
+    }
+    node.textContent = "";
+    var buf = "";
+    function cut() { if (buf) { node.appendChild(document.createTextNode(buf)); buf = ""; node.appendChild(document.createElement("wbr")); } }
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charAt(i), nx = text.charAt(i + 1), pv = text.charAt(i - 1);
+      if ((ch === "「" || ch === "『") && buf) cut();
+      buf += ch;
+      if (!nx) break;
+      if ("、。".indexOf(ch) >= 0 && "、。」』".indexOf(nx) < 0) cut();
+      else if ("」』".indexOf(ch) >= 0 && "、。」』とをがはのにも".indexOf(nx) < 0) cut();
+      else if (ch === "を" && nx !== "、") cut();
+      else if ("にでがはともへや".indexOf(ch) >= 0 && KANA_OR_KANJI.test(pv) && AFTER_STOP.indexOf(nx) < 0 && !(ch === "で" && nx === "い")) cut();
+      else if ("がは".indexOf(ch) >= 0 && pv === "の" && AFTER_STOP.indexOf(nx) < 0) cut();
+      else if ("にでがはとも".indexOf(ch) >= 0 && KANA_OR_KANJI.test(nx) && pv !== "ー") cut();
+      else if (ch === "て" && text.substr(i + 1, 3) === "いたい") cut();
+    }
+    if (buf) node.appendChild(document.createTextNode(buf));
+    node.classList.add("phrased");
+    return node;
+  }
+  // 選んだときのひとこと：同じ分類が3・5・8枚めになったら「枝が太くなってきた」、ほかは木の変化を言う
+  var reactN = 0;
+  function flowLine(card) {
+    var F = C.flow, n = 0;
+    (state.answers.ideal_cards || []).forEach(function (id) { if (leafTag(id) === card.tag) n++; });
+    if (n === 3 || n === 5 || n === 8) return F.thick.replace("{label}", TAGLABEL[card.tag] || "");
+    if (card.text.length > 14) return F.reactLong.replace("{label}", TAGLABEL[card.tag] || "");
+    return F.react[reactN++ % F.react.length].replace("{t}", card.text);
+  }
+
   function renderCards(step) {
+    stopFlow();
+    if (!state.edit && state.oneByOne !== true) return renderFlow(step);
     var U = C.cardsUI;
     var daily = dailyNow();
     var run = state.cardRun && state.cardRun.seen ? state.cardRun : (state.cardRun = newRun(state.answers.ideal_cards || []));
@@ -845,7 +1123,13 @@
     function leaf(x, y, r, lf) {
       var c = colorOf(lf.tag);
       var isNew = opts.grow && lf.id === opts.grow;
-      add(gLeaf, "circle", { cx: x.toFixed(1), cy: y.toFixed(1), r: r, fill: c.color, stroke: "#16233A", "stroke-width": 1.2, class: "leaf" + (isNew ? " leaf-new" : "") });
+      // 葉の形（とがった楕円）。向きは葉ごとに少しずつ変える
+      var hsh = 0; for (var k = 0; k < lf.id.length; k++) hsh = (hsh * 31 + lf.id.charCodeAt(k)) % 360;
+      var rot = (hsh % 120) - 60, R = r * 1.25, Wd = r * 0.8;
+      var d = "M0," + (-R) + " C" + Wd + "," + (-R * 0.45) + " " + Wd + "," + (R * 0.45) + " 0," + R + " C" + (-Wd) + "," + (R * 0.45) + " " + (-Wd) + "," + (-R * 0.45) + " 0," + (-R) + "Z";
+      var g = add(gLeaf, "g", { transform: "translate(" + x.toFixed(1) + " " + y.toFixed(1) + ") rotate(" + rot + ")" });
+      add(g, "path", { d: d, fill: c.color, stroke: "#16233A", "stroke-width": isNew ? 2.6 : 1.2, class: "leaf" + (isNew ? " leaf-new" : "") });
+      add(g, "path", { d: "M0," + (-R * 0.7) + " L0," + (R * 0.7), stroke: "#16233A", "stroke-width": 0.9, fill: "none" });
       fit(x, y, r + 4);
     }
     var A = 80, slots = ORDER.length;
@@ -858,7 +1142,7 @@
       add(gLeaf, "ellipse", { cx: 9, cy: -trunkH - 4, rx: 9, ry: 5, fill: "#FFFFFF", stroke: "#16233A", "stroke-width": 1.2, transform: "rotate(25 9 " + (-trunkH - 4) + ")" });
       fit(0, -trunkH - 10, 12);
     } else {
-      limb(0, 0, 0, -trunkH, 10, BLUE);
+      limb(0, 0, 0, -trunkH, 9 + Math.min(9, Math.floor(T.n / 3)), BLUE); // 葉がふえるほど幹が太る
     }
     // 枝の向き：分類ごとに決まった向き（左＝人とのつながり … 右＝挑戦・活躍）。伸びた枝どうしが重ならないよう、順番は保ったまま間をあける
     var act = [];
@@ -883,7 +1167,7 @@
       var sp = Math.max(12, Math.min(22, 190 / total));
       var len = 34 + sp * (total - units[units.length - 1]) + 16;
       var isNewBranch = opts.grow && roots.length === 1 && roots[0].id === opts.grow;
-      limb(0, oy, dx * len, oy + dy * len, 5, BLUE, isNewBranch);
+      limb(0, oy, dx * len, oy + dy * len, 4 + Math.min(6, Math.round(total)), BLUE, isNewBranch); // 葉が集まるほど枝が太る
       fit(dx * len, oy + dy * len, 8);
       var t = 34;
       roots.forEach(function (lf, j) {
@@ -891,7 +1175,7 @@
         var side = j % 2 ? 1 : -1;
         var lx = bx + (-dy) * 13 * side, ly = by + dx * 13 * side;
         limb(bx, by, lx, ly, 1.5, "#16233A", opts.grow === lf.id);
-        leaf(lx, ly, 8, lf);
+        leaf(lx, ly, 12, lf);
         twigs(lf, lx, ly, a + side * 0.5, 1);
         t += sp * units[j];
       });
@@ -909,7 +1193,7 @@
         var bx = x + dxs * d, by = y + dys * d;
         var x2 = bx + (-dys) * 7 * side, y2 = by + dxs * 7 * side;
         limb(bx, by, x2, y2, 1.2, "#16233A", opts.grow === kid.id);
-        leaf(x2, y2, Math.max(4.5, 6.5 - depth), kid);
+        leaf(x2, y2, Math.max(7, 9.5 - depth), kid);
         twigs(kid, x2, y2, a + side * 0.6, depth + 1);
       });
     }
@@ -1117,9 +1401,10 @@
   // ---------- 最初の画面：名前を入れて、はじめる ----------
   function renderWelcome() {
     $stage.textContent = "";
+    $screen.classList.add("is-welcome");
     var colors = [TG.family, TG.freedom, TG.challenge];
     $screen.appendChild(el("section", { class: "hero" }, [
-      el("h1", { class: "hero-title" }, W0.title.split("/").reduce(function (a, t, i) { if (i) a.push(el("br")); a.push(t); return a; }, [])),
+      el("h1", { class: "hero-title" }, W0.title.split("/").map(function (t, i) { return el("span", { class: i ? "big b" + i : "lead", text: t }); })),
       el("div", { class: "hero-stickers", "aria-hidden": "true" }, W0.stickers.map(function (t, i) {
         var sp = el("span", { class: "sticker s" + i, text: t });
         sp.style.background = colors[i % colors.length].color; sp.style.color = colors[i % colors.length].ink;
@@ -1127,7 +1412,7 @@
       })),
       el("div", { class: "hero-hassy" }, [img(W0.pose)]),
     ]));
-    $screen.appendChild(el("p", { class: "hero-line", text: W0.line }));
+    if (W0.line) $screen.appendChild(el("p", { class: "hero-line", text: W0.line }));
     var inp = el("input", { class: "name-input", type: "text", id: "nameInput", "aria-label": W0.q,
       placeholder: W0.placeholder, maxlength: String(W0.maxLength), autocomplete: "off", enterkeyhint: "go" });
     inp.value = state.name || "";
@@ -1286,6 +1571,7 @@
     // カードの画面のときだけ：1枚もどる・木を見る
     var cur = state.started && STEPS[state.pos] && STEPS[state.pos].type === "cards" ? state.cardRun : null;
     if (cur && cur.snaps && cur.snaps.length) $sheetBody.appendChild(btn(C.cardsUI.undoMenu, "btn-secondary btn-small", function () { undoCard(); save(); closeSheet(); }));
+    if (cur && !state.edit) $sheetBody.appendChild(btn(state.oneByOne ? C.flow.toFlow : C.flow.toOne, "btn-secondary btn-small", function () { state.oneByOne = !state.oneByOne; save(); closeSheet(); }));
     if (cur && cur.near && cur.near.length) $sheetBody.appendChild(btn(C.cardsUI.toTree, "btn-secondary btn-small", function () { $sheet.hidden = true; markSafetySeen(); go("tree"); }));
     $sheetBody.appendChild(btn(C.buttons.toRoadmap, "btn-secondary btn-small", function () { closeSheet(); state.edit = null; go("roadmap"); }));
     $sheetBody.appendChild(btn(C.buttons.share, "btn-secondary btn-small", function () { closeSheet(); state.edit = null; go("share"); }));

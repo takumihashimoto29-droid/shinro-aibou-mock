@@ -251,6 +251,79 @@ window.AIBOU_CARDS = {
     ],
   },
 
+  // 言い回しの組み合わせ（流れるカード用）：やりたいこと × 言い方 × いつ／どこで／だれと
+  // acts の a＝「〜する」の形。ok＝使える言い方（下の forms の記号）。
+  // 言い方を変えるだけで、同じ価値観でも「時間軸」「場所」「相手」「ゆずれなさ」がちがうカードになる
+  gen: {
+    acts: [
+      { a: "困っている人の力になる", tag: "helping", ok: "JTWHYPNE" },
+      { a: "誰かの悩みをじっくり聞く", tag: "helping", ok: "JTWYPNE" },
+      { a: "人に教えて、できたを増やす", tag: "helping", ok: "JTWHYNE" },
+      { a: "毎日だれかを笑わせる", tag: "helping", ok: "TWYPNE" },
+      { a: "仲間と同じゴールを追いかける", tag: "team", ok: "JTWYNE" },
+      { a: "チームで大きなものをやりとげる", tag: "team", ok: "JTWYNE" },
+      { a: "信じあえる人と働く", tag: "team", ok: "JTYNE" },
+      { a: "家族とゆっくりごはんを食べる", tag: "family", ok: "TWYNE" },
+      { a: "大切な人のそばにいる", tag: "family", ok: "TWYPNE" },
+      { a: "子どもの成長を近くで見守る", tag: "family", ok: "TWYNE" },
+      { a: "世の中の困りごとを解く", tag: "society", ok: "JTWHYPNE" },
+      { a: "住んでいる町を元気にする", tag: "society", ok: "JTHYPNE" },
+      { a: "次の世代に自然を残す", tag: "society", ok: "JTYNE" },
+      { a: "地元のお祭りや文化を受けつぐ", tag: "tradition", ok: "JTHYNE" },
+      { a: "昔から続くものを大切にする", tag: "tradition", ok: "JTWHYPNE" },
+      { a: "好きな街に根を下ろす", tag: "place", ok: "TYNE" },
+      { a: "窓から海が見える部屋に住む", tag: "place", ok: "TYNE" },
+      { a: "毎月の収入が安定する", tag: "stable", ok: "TYNE" },
+      { a: "先の予定を安心して立てられる", tag: "stable", ok: "TYNE" },
+      { a: "夜はちゃんと眠れる", tag: "stable", ok: "TWYNE" },
+      { a: "自分の時間をちゃんと持つ", tag: "balance", ok: "TWYNE" },
+      { a: "定時で帰って趣味を楽しむ", tag: "balance", ok: "TWYNE" },
+      { a: "休みの日は思いきり休む", tag: "balance", ok: "TYNE" },
+      { a: "毎朝、体を動かす", tag: "health", ok: "TYNE" },
+      { a: "疲れをためずに元気に過ごす", tag: "health", ok: "TWYNE" },
+      { a: "働く場所を自分で決める", tag: "freedom", ok: "JTYNE" },
+      { a: "自分のペースで進める", tag: "freedom", ok: "JTWHYPNE" },
+      { a: "やりたいと思ったらすぐ動ける", tag: "freedom", ok: "TWYPNE" },
+      { a: "好きなことに夢中になる", tag: "fun", ok: "JTWHYPNE" },
+      { a: "毎日をおもしろがって過ごす", tag: "fun", ok: "TWYPNE" },
+      { a: "仕事の中に遊びがある", tag: "fun", ok: "JTYNE" },
+      { a: "自分の手で何かをつくる", tag: "create", ok: "JTWHYPNE" },
+      { a: "つくった物を誰かに届ける", tag: "create", ok: "JTWHYNE" },
+      { a: "思いついたアイデアを形にする", tag: "create", ok: "JTWHYPNE" },
+      { a: "知らないことを学び続ける", tag: "learn", ok: "JTWHYPNE" },
+      { a: "行ったことのない世界を見に行く", tag: "learn", ok: "TWHYNE" },
+      { a: "本や人から考え方を吸収する", tag: "learn", ok: "TWHYPNE" },
+      { a: "ひとつの道をとことん極める", tag: "expert", ok: "JTYPNE" },
+      { a: "「それならこの人」と頼られる", tag: "expert", ok: "JTWHYNE" },
+      { a: "難しいことに挑戦する", tag: "challenge", ok: "JTWHYPNE" },
+      { a: "知らない土地で勝負する", tag: "challenge", ok: "JTYNE" },
+      { a: "失敗をこわがらずに試す", tag: "challenge", ok: "TWHYPNE" },
+      { a: "自分の名前で認められる", tag: "recognition", ok: "JTYNE" },
+      { a: "誰かのあこがれになる", tag: "recognition", ok: "TYNE" },
+      { a: "努力をちゃんと見てもらえる", tag: "recognition", ok: "JTYNE" },
+      { a: "みんなを引っぱる", tag: "lead", ok: "JTWHYPNE" },
+      { a: "大きなプロジェクトを動かす", tag: "lead", ok: "JTWHYNE" },
+      { a: "しっかり稼ぐ", tag: "money", ok: "JTYNE" },
+      { a: "お金の不安なく暮らす", tag: "money", ok: "TYNE" },
+      { a: "家族にごちそうできる", tag: "money", ok: "TYNE" },
+    ],
+    // 言い方。{a}＝やりたいこと / {t}＝いつ / {w}＝どこで / {h}＝だれと
+    forms: {
+      J: ["{a}仕事がしたい", "{w}、{a}仕事がしたい", "{h}、{a}仕事がしたい", "{w}、{h}、{a}仕事がしたい"],
+      T: ["{t}、{a}自分でいたい", "{b}には、{a}自分になっていたい"],
+      W: ["{h}、{a}毎日がいい", "{w}、{a}毎日がいい", "{w}、{h}、{a}毎日がいい"],
+      H: ["{a}ために、今から動きたい"],
+      Y: ["{a}ことは、ゆずれない"],
+      P: ["{a}人だと、言われたい"],
+      N: ["正直に言うと、{a}のがいちばん"],
+      E: ["{a}。それがあれば十分"],
+    },
+    formWeight: { J: 1.4, T: 1.2, W: 1.2, H: 0.7, Y: 0.8, P: 0.7, N: 0.25, E: 0.3 },
+    // T の1つめ（{t}、〜自分でいたい）と2つめ（{t}には、〜ようになっていたい）で使う「いつ」
+    time: ["10年後も", "25歳のとき", "30歳のとき", "40歳になっても", "大人になっても", "社会に出て3年めのとき", "おじいさん・おばあさんになっても", "どんなにいそがしくても"],
+    timeBy: ["10年後", "30歳", "20代の終わり", "社会に出て5年め", "40歳"],
+  },
+
   // 出し方の決まり（終わりなく出す。上限・区切りはない。「今日はここまで」は本人が押したときだけ）
   deck: {
     digMax: 2,         // 「近い」にしたとき、次に出す掘り下げカードの枚数
@@ -273,13 +346,13 @@ window.AIBOU_CARDS = {
       { name: "人とのつながり", tags: ["family", "team", "helping"], colors: [
         ["#DE7EA8", "#16233A"], ["#7EC8DE", "#16233A"], ["#E07A3D", "#16233A"] ] },
       { name: "社会・受けつぐ", tags: ["society", "tradition"], colors: [
-        ["#0F766E", "#FFFFFF"], ["#7E6BC4", "#FFFFFF"] ] },
+        ["#0F766E", "#FFFFFF"], ["#003DA5", "#FFFFFF"] ] },
       { name: "暮らし・安心", tags: ["place", "stable", "balance", "health"], colors: [
-        ["#7EC8DE", "#16233A"], ["#D3E1F5", "#16233A"], ["#DE7EA8", "#16233A"], ["#0F766E", "#FFFFFF"] ] },
+        ["#7EC8DE", "#16233A"], ["#5B9BD5", "#16233A"], ["#DE7EA8", "#16233A"], ["#0F766E", "#FFFFFF"] ] },
       { name: "自分の言葉", tags: ["own"], colors: [
         ["#FFFFFF", "#16233A"] ] },
       { name: "自分らしさ", tags: ["freedom", "fun", "create"], colors: [
-        ["#5B9BD5", "#16233A"], ["#E07A3D", "#16233A"], ["#7E6BC4", "#FFFFFF"] ] },
+        ["#5B9BD5", "#16233A"], ["#E07A3D", "#16233A"], ["#DE7EA8", "#16233A"] ] },
       { name: "極める・学ぶ", tags: ["learn", "expert"], colors: [
         ["#003DA5", "#FFFFFF"], ["#7EC8DE", "#16233A"] ] },
       { name: "挑戦・活躍", tags: ["challenge", "recognition", "lead", "money"], colors: [
